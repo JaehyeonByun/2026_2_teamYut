@@ -88,6 +88,12 @@ public class CameraDirector : MonoBehaviour
         TryChoosePlayerView(showingBoard?PlayerView.Front:PlayerView.Board);
     }
 
+    [SerializeField] private CinemachineCamera shopCamera;
+    public void ShowShop()
+    {
+        if (ready && !throwFocus && !scaleFocus)
+            Activate(shopCamera && shopCamera.isActiveAndEnabled ? shopCamera : defaultCamera);
+    }
     public void ShowDefault() { if (ready && !scaleFocus && !throwFocus) Activate(defaultCamera); }
     public void ShowBoard() { if (ready && !scaleFocus && !throwFocus) Activate(boardCamera); }
     public void ShowThrow() { if (ready && !scaleFocus && !throwFocus) Activate(throwCamera != null ? throwCamera : boardCamera); }
@@ -141,6 +147,7 @@ public class CameraDirector : MonoBehaviour
         if (throwCamera != null) throwCamera.Priority = target == throwCamera ? 20 : 10;
         if (scaleCamera != null) scaleCamera.Priority = target == scaleCamera ? 20 : 10;
         if (opponentCamera != null) opponentCamera.Priority = target == opponentCamera ? 20 : 10;
+        if (shopCamera) shopCamera.Priority = target == shopCamera ? 20 : 10;
         showingBoard = target == boardCamera;
     }
 }

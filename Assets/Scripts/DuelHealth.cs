@@ -32,9 +32,9 @@ public sealed class DuelHealth : MonoBehaviour
         rules.Reset(Mathf.Max(1, playerMaxHealth), Mathf.Max(1, opponentMaxHealth), Mathf.Max(1, damagePerFinishedPiece));
         resultPublished = false; RefreshUI(); onMatchReset.Invoke();
     }
-    public int ResolveFinish(bool player, IList<int> members)
+    public int ResolveFinish(bool player, IList<int> members, int adjustment = 0)
     {
-        int damage = rules.Finish(player, members); RefreshUI(); return damage;
+        int damage = rules.Finish(player, members, adjustment); RefreshUI(); return damage;
     }
     public int Heal(bool player, int amount)
     { int restored = rules.Heal(player, amount); RefreshUI(); return restored; }

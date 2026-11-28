@@ -32,7 +32,7 @@ public sealed class YutDuelRules
         if (IsOver) return;
         for (int i = 0; i < 4; i++) resting[player ? 0 : 1, i] = false;
     }
-    public int Finish(bool player, IList<int> indices)
+    public int Finish(bool player, IList<int> indices, int adjustment = 0)
     {
         if (IsOver) return 0;
         if (indices == null || indices.Count < 1 || indices.Count > 4)
@@ -43,7 +43,7 @@ public sealed class YutDuelRules
                 throw new ArgumentException("Invalid or already completed piece; damage was not applied.");
         foreach (int i in indices) resting[player ? 0 : 1, i] = true;
         int old = player ? OpponentHP : PlayerHP;
-        int remaining = (int)Math.Max(0L, old - (long)indices.Count * DamagePerPiece);
+        int remaining = (int)Math.Max(0L, old - Math.Max(1L, (long)indices.Count * DamagePerPiece + adjustment));
         if (player) OpponentHP = remaining; else PlayerHP = remaining;
         return old - remaining;
     }

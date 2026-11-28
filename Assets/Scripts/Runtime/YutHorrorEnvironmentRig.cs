@@ -16,6 +16,15 @@ public sealed class YutHorrorEnvironmentRig : MonoBehaviour
     [Min(.1f)] public float fogEnd=7.5f;
     [Range(0f,.5f)] public float mistOpacity=.12f;
     public bool disableExistingSceneLights=true;
+    [Header("Lights under these roots are never muted by Reapply")]
+    public List<Transform> protectedLightRoots = new List<Transform>();
+    public bool IsProtectedLight(Light light)
+    {
+        if(light == null || protectedLightRoots == null)return false;
+        foreach(var root in protectedLightRoots)
+            if(root && (light.transform == root || light.transform.IsChildOf(root)))return true;
+        return false;
+    }
     public Light tableKey, coolFill, scaleAccent;
     public ParticleSystem leftMist,rightMist;
     public Material mistMaterial;

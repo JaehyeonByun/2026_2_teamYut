@@ -97,6 +97,13 @@ public class YutTurnManager : MonoBehaviour
     private readonly List<YutMoveOption> shownMoves = new List<YutMoveOption>();
     private readonly TMP_Text[] resultLabels = new TMP_Text[5];
 
+    [Header("Shop and offers")]
+    [SerializeField] private bool enableMarket = true;
+    [SerializeField, Min(4)] private int firstShopRound = 5;
+    [SerializeField, Min(1)] private int shopInterval = 10;
+    [SerializeField, Range(0,1)] private float offerChance = .30f;
+    private YutMarket market;
+
     private IEnumerator Start()
     {
         SetState(TurnState.Preparing, "Preparing...");
@@ -139,6 +146,7 @@ public class YutTurnManager : MonoBehaviour
             legacyResultWasEnabled=resultText.enabled;
             soulUIInitialized=soulResultUI.isActiveAndEnabled && soulResultUI.Initialize(cameraBrain.GetComponent<Camera>(),resultText.font);
         }
+        if(enableMarket) market = new YutMarket(transform);
         RestartMatch();
     }
     private bool ValidateSetup()
@@ -390,6 +398,11 @@ public class YutTurnManager : MonoBehaviour
     }
     private IEnumerator BeginPlayerTurn()
     {
+        if(market != null)
+        {
+            SetState(TurnState.Preparing, "Preparing next round...");
+            yield return market.BeginRound(duelHealth, cameraDirector, firstShopRound, shopInterval, offerChance);
+        }
         duelHealth.BeginTurn(true);
         playerPool.BeginTurn();
         yield return PreparePlayerPhase();
@@ -533,7 +546,7 @@ public class YutTurnManager : MonoBehaviour
             var members = new List<int>();
             foreach (var piece in movingGroup) members.Add(System.Array.IndexOf(allies, piece));
             bool player = allies == playerPieces;
-            int damage = duelHealth.ResolveFinish(player, members);
+            int damage = duelHealth.ResolveFinish(player, members, market == null ? 0 : market.FinishModifier(player, members.Count));
             foreach (var piece in movingGroup) piece.ResetPiece();
             RefreshStacks();
             lastOutcome = $"{actor} finished {movingGroup.Count} piece(s): {damage} damage. Rest until next own turn.";
@@ -554,6 +567,7 @@ public class YutTurnManager : MonoBehaviour
             actor + " arrived at " + allies[selected].CurrentNodeName + $" (group {size}).";
         if (captured.Count > 0)
         {
+            market?.Captured(allies == playerPieces, duelHealth);
             lastOutcome += $" Captured {captured.Count}!";
             if (opponentReaction != null)
             {
@@ -680,6 +694,7 @@ public class YutTurnManager : MonoBehaviour
     }
     private void ResetAllPieces()
     {
+        market?.Reset();
         if(soulResultUI) soulResultUI.ClearAll();
         if (cameraDirector != null) cameraDirector.EndScaleFocus();
         if (duelHealth != null) duelHealth.ResetMatch();
@@ -848,6 +863,7 @@ public class YutTurnManager : MonoBehaviour
     }
     private void OnDisable()
     {
+        market?.Reset();
         // Scene teardown may already have destroyed pieces and board transforms.
         // Do not restart gameplay, reset HP/pieces, or refresh board UI here.
         StopAllCoroutines();
@@ -869,6 +885,27 @@ public class YutTurnManager : MonoBehaviour
     }
 
 #if UNITY_EDITOR
+    [ContextMenu("Tests/Market/Preview first shop (resets match)")]
+    private void PreviewFirstShop()
+    {
+        if(market == null || !PrepareTest(false))return;
+        market.SetCompletedRoundsForPreview(Mathf.Max(4,firstShopRound)-1);
+        StartCoroutine(BeginPlayerTurn());
+    }
+    [ContextMenu("Tests/Market/Preview offer (resets match)")]
+    private void PreviewFirstOffer()
+    {
+        if(market == null || !PrepareTest(false))return;
+        market.SetCompletedRoundsForPreview(3);
+        StartCoroutine(PreviewOfferRoutine());
+    }
+    private IEnumerator PreviewOfferRoutine()
+    {
+        SetState(TurnState.Preparing,"Preview offer");
+        yield return market.BeginRound(duelHealth,cameraDirector,5,10,1f);
+        duelHealth.BeginTurn(true);playerPool.BeginTurn();
+        yield return PreparePlayerPhase();
+    }
     private bool PrepareTest(bool skipOpponent, params int[] forcedRolls)
     {
         if (!Application.isPlaying || !ready || !isActiveAndEnabled)

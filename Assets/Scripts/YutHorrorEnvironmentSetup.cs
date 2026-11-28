@@ -116,12 +116,12 @@ public static class YutHorrorEnvironmentSetup
         if(r.disableExistingSceneLights)
         foreach(var light in Object.FindObjectsOfType<Light>(true))
         {
-            if(light.gameObject.scene!=r.gameObject.scene || light.transform.IsChildOf(r.transform))continue;
+            if(light.gameObject.scene!=r.gameObject.scene || light.transform.IsChildOf(r.transform) || r.IsProtectedLight(light))continue;
             if(!light.enabled)continue;
             if(!r.savedLights.Exists(s=>s.light==light))r.savedLights.Add(new YutHorrorEnvironmentRig.LightState{light=light,enabled=light.enabled});
             Undo.RecordObject(light,"Mute old environment light");light.enabled=false;EditorUtility.SetDirty(light);
         }
-        else foreach(var state in r.savedLights)if(state.light!=null) {Undo.RecordObject(state.light,"Restore light");state.light.enabled=state.enabled;EditorUtility.SetDirty(state.light);}
+        else foreach(var state in r.savedLights)if(state.light!=null && !r.IsProtectedLight(state.light)) {Undo.RecordObject(state.light,"Restore light");state.light.enabled=state.enabled;EditorUtility.SetDirty(state.light);}
         var camera=Camera.main;
         if(camera!=null && camera.gameObject.scene==r.gameObject.scene)
         {
@@ -135,6 +135,43 @@ public static class YutHorrorEnvironmentSetup
         SetPower(r.tableKey,r.keyIntensity);SetPower(r.coolFill,r.fillIntensity);SetPower(r.scaleAccent,r.scaleIntensity);
         if(r.mistMaterial!=null){Undo.RecordObject(r.mistMaterial,"Mist opacity");r.mistMaterial.SetFloat("_Opacity",r.mistOpacity);r.mistMaterial.SetVector("_BoardCenter",r.transform.position);EditorUtility.SetDirty(r.mistMaterial);}
         EditorUtility.SetDirty(r);EditorSceneManager.MarkSceneDirty(r.gameObject.scene);
+    }
+    [MenuItem(Menu+"4 Protect Selected Shop Lights")]
+    public static void ProtectShop()
+    {
+        if(!CanEdit())return;
+        var rig=FindRig();var selected=Selection.activeGameObject;
+        if(!rig || !selected || selected.scene!=rig.gameObject.scene)
+        {Debug.LogWarning("Select ShopStage_New (or your shop lights parent) in the active gameplay scene.");return;}
+        var lights=selected.GetComponentsInChildren<Light>(true);
+        if(lights.Length==0){Debug.LogWarning("No lights found under the selection. Select Shop_WorkLight or its parent.");return;}
+        Undo.RecordObject(rig,"Protect shop lights");
+        if(rig.protectedLightRoots==null)rig.protectedLightRoots=new System.Collections.Generic.List<Transform>();
+        if(!rig.protectedLightRoots.Contains(selected.transform))rig.protectedLightRoots.Add(selected.transform);
+        foreach(var light in lights){
+            Undo.RecordObject(light,"Enable shop light");
+            light.enabled=true;EditorUtility.SetDirty(light);
+            if(!light.gameObject.activeInHierarchy)Debug.LogWarning("Light has an inactive object/parent: "+light.name,light);
+        }
+        EditorUtility.SetDirty(rig);EditorSceneManager.MarkSceneDirty(rig.gameObject.scene);
+        Debug.Log("Shop lights enabled and protected. Existing table lights, fog and exposure were not changed.",selected);
+    }
+    [MenuItem(Menu+"5 Diagnose Black Backdrops (Undo To Restore)")]
+    public static void DiagnoseBackdrops()
+    {
+        if(!CanEdit())return;var rig=FindRig();if(!rig)return;
+        Undo.IncrementCurrentGroup();int group=Undo.GetCurrentGroup();
+        Undo.SetCurrentGroupName("Temporarily hide horror backdrops");
+        int count=0;
+        foreach(var renderer in rig.GetComponentsInChildren<MeshRenderer>(true)){
+            string n=renderer.gameObject.name;
+            if(n!="Back_Darkness" && n!="Left_Darkness" && n!="Right_Darkness")continue;
+            if(!renderer.enabled)continue;
+            Undo.RecordObject(renderer,"Temporarily hide horror backdrop");
+            renderer.enabled=false;EditorUtility.SetDirty(renderer);count++;
+        }
+        Undo.CollapseUndoOperations(group);EditorSceneManager.MarkSceneDirty(rig.gameObject.scene);
+        Debug.Log("Hidden "+count+" black backdrop renderers for diagnosis. Immediately Undo after checking the Game view. This affects all views.");
     }
     private static void SetPower(Light light,float value){if(light!=null){Undo.RecordObject(light,"Set light intensity");light.intensity=value;EditorUtility.SetDirty(light);}}
     [MenuItem(Menu+"3 Restore Previous Environment")]
