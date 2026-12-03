@@ -35,7 +35,8 @@ public class YutTurnManager : MonoBehaviour
     private bool legacyResultWasEnabled;
     private bool soulUIInitialized;
     [Header("Hold to throw")]
-    [SerializeField] private bool usePowerCharge = true;
+    [Tooltip("Hold-to-charge throw. Off for now (12/4): one click throws.")]
+    [SerializeField] private bool usePowerCharge = false;
     [Header("Destination click movement")]
     [SerializeField] private bool useDestinationClicks = true;
     private YutDestinationPicker destinationPicker;
@@ -111,6 +112,9 @@ public class YutTurnManager : MonoBehaviour
     [SerializeField] private ThrowMode throwMode = ThrowMode.Probability;
     [Tooltip("Chance that one stick lands flat side up. 0.6 = real yut: Do 15%, Gae 35%, Geol 35%, Yut 13%, Mo 2.6%. 0.5 = old even odds.")]
     [SerializeField, Range(0.05f,0.95f)] private float flatSideChance = 0.6f;
+    [Header("Draft screen UI (optional, found automatically)")]
+    [SerializeField] private YutDraftHud draftHud;
+    private int turnNumber; // one side's turn = 1 turn
     [Header("Opponent AI")]
     [Tooltip("0 = always the best-scored move, 1 = fully random (old behaviour).")]
     [SerializeField, Range(0,1)] private float opponentRandomness = .25f;
@@ -158,6 +162,7 @@ public class YutTurnManager : MonoBehaviour
             soulUIInitialized=soulResultUI.isActiveAndEnabled && soulResultUI.Initialize(cameraBrain.GetComponent<Camera>(),resultText.font);
         }
         if(enableMarket) market = new YutMarket(transform, marketSettings, marketView, opponentReaction);
+        if(draftHud==null) draftHud=FindFirstObjectByType<YutDraftHud>();
         RestartMatch();
     }
     private bool ValidateSetup()
@@ -415,6 +420,8 @@ public class YutTurnManager : MonoBehaviour
             SetState(TurnState.Preparing, "Preparing next round...");
             yield return market.BeginRound(duelHealth, cameraDirector, firstShopRound, shopInterval, offerChance);
         }
+        turnNumber++;
+        if(draftHud) draftHud.SetTurn(true, turnNumber);
         duelHealth.BeginTurn(true);
         playerPool.BeginTurn();
         yield return PreparePlayerPhase();
@@ -440,6 +447,8 @@ public class YutTurnManager : MonoBehaviour
 
     private IEnumerator OpponentTurn()
     {
+        turnNumber++;
+        if(draftHud) draftHud.SetTurn(false, turnNumber);
         duelHealth.BeginTurn(false);
         opponentPool.BeginTurn();
         showingPlayerPool = false;
@@ -707,6 +716,7 @@ public class YutTurnManager : MonoBehaviour
         if (cameraDirector != null) cameraDirector.EndThrowFocus();
         StopAllCoroutines();
         demoBusy=false;
+        turnNumber=0;
         skipOpponentForRouteTests = false;
         ResetAllPieces();
         StartCoroutine(BeginPlayerTurn());

@@ -24,7 +24,15 @@ public sealed class YutMarket
         ownsSettings = !settings;
         this.settings = settings ? settings : ScriptableObject.CreateInstance<YutMarketSettings>();
     }
-    public void Reset() { Close(); rules.Reset(); RefreshHud(); }
+    public void Reset() { Close(); rules.Reset(); RefreshHud(); RefreshTable(); }
+    YutItemTray tray; bool trayLooked;
+    // Shows owned items on the table (YutItemTray), if one is in the scene.
+    void RefreshTable()
+    {
+        if (!trayLooked) { tray = UnityEngine.Object.FindFirstObjectByType<YutItemTray>(); trayLooked = true; }
+        if (tray) tray.Refresh(rules.Held(true), rules.Held(false), settings);
+        RefreshHud();
+    }
     public void Dispose() { Reset(); if (hud) UnityEngine.Object.Destroy(hud); if (ownsSettings && settings) UnityEngine.Object.Destroy(settings); }
 #if UNITY_EDITOR
     public void SetCompletedRoundsForPreview(int completed) { rules.SetCompletedRoundsForPreview(completed); }
@@ -43,7 +51,8 @@ public sealed class YutMarket
     {
         bool shop = rules.BeginRound(first, interval, settings.incomePerRound);
         if (rules.Round <= 3) yield break;
-        bool offer = !shop && rules.CanOffer(settings.offerCooldownRounds) && random.NextDouble() < Mathf.Clamp01(chance);
+        // PRD: offers are spread out (chance grows each quiet round, resets after an offer).
+        bool offer = !shop && rules.RollOffer(settings.offerCooldownRounds, Mathf.Clamp01(chance), random);
         try
         {
             if (shop || offer)
@@ -69,25 +78,40 @@ public sealed class YutMarket
                     int[] picks = rules.Draw(unlocks, random);
                     string[] labels = new string[3];
                     for (int i = 0; i < 3; i++) labels[i] = settings.Describe(picks[i]);
+                    if (!rules.HasRoom(true))
+                    {
+                        // All four table slots are full: look only. The dokkaebi still takes one if it has room.
+                        Show("영혼 장터", $"물건 자리 {rules.Capacity}칸이 가득 찼네. 이번엔 구경만 하고 가.", labels, physical, picks);
+                        float lookUntil = Time.unscaledTime + Mathf.Max(1.5f, settings.opponentChoiceSeconds);
+                        while (Time.unscaledTime < lookUntil) yield return null;
+                        int taken = rules.HasRoom(false) ? random.Next(3) : -1;
+                        if (taken >= 0) { rules.Award(false, picks[taken]); if (physical) view.MarkTaken(taken); RefreshTable(); }
+                        Show(settings.speaker, taken >= 0 ? $"그럼 {settings.GetItem(picks[taken]).title}은 내가 가져갈게." : "나도 자리가 없네. 다음에 보자.",
+                            new[] { "판으로 돌아가기" });
+                        while (selection < 0) yield return null;
+                        Close();
+                        goto RoundEnd;
+                    }
                     Show("영혼 장터", settings.shopGreeting + "\n이번 선택은 무료야.", labels, physical, picks);
                     while (selection < 0) yield return null;
                     int mine = selection;
                     rules.Award(true, picks[mine]);
+                    RefreshTable();
                     if (physical) view.MarkTaken(mine);
                     if (reaction) reaction.SetThinking(true);
                     Show(settings.speaker, "그걸 골랐구나. 그럼 내 몫은…", Array.Empty<string>());
                     yield return new WaitForSecondsRealtime(Mathf.Max(settings.opponentChoiceSeconds,
                         "그걸 골랐구나. 그럼 내 몫은…".Length / Mathf.Max(1, settings.charactersPerSecond)));
                     int theirs = YutMarketRules.ChooseOpponentSlot(mine, random);
-                    rules.Award(false, picks[theirs]);
-                    if (physical) view.MarkTaken(theirs);
+                    bool opponentTook = rules.Award(false, picks[theirs]);
+                    RefreshTable();
+                    if (physical && opponentTook) view.MarkTaken(theirs);
                     if (reaction) reaction.SetThinking(false);
-                    Show(settings.speaker, $"나는 {settings.GetItem(picks[theirs]).title}을 가져갈게.\n" +
-                        $"내 획득: {settings.Describe(picks[mine])}\n상대 획득: {settings.Describe(picks[theirs])}", new[] { "판으로 돌아가기" });
+                    Show(settings.speaker, (opponentTook ? $"나는 {settings.GetItem(picks[theirs]).title}을 가져갈게.\n" : "내 자리는 가득 찼네. 이번엔 넘어갈게.\n") +
+                        $"내 획득: {settings.Describe(picks[mine])}" + (opponentTook ? $"\n상대 획득: {settings.Describe(picks[theirs])}" : ""), new[] { "판으로 돌아가기" });
                 }
                 else
                 {
-                    rules.MarkOffer();
                     int cost = Mathf.Max(1, settings.medicineCost);
                     bool medicine = rules.Coins >= cost && hp.PlayerHP < hp.PlayerMaxHP && random.Next(2) == 0;
                     string terms = medicine ? $"엽전 {cost}개 지불 → 체력 최대 {settings.medicineHealing} 회복. 즉시 적용." :
@@ -111,6 +135,7 @@ public sealed class YutMarket
                 while (selection < 0) yield return null;
                 Close();
             }
+        RoundEnd:
             for (int i = 0; i < 2; i++)
                 if (rules.Count(i == 0, 5) > 0) hp.Heal(i == 0, Amount(5) * rules.Count(i == 0, 5));
         }

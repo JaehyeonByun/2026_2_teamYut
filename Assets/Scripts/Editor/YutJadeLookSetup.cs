@@ -10,6 +10,7 @@ using Object = UnityEngine.Object;
 //   1 Apply Jade Look       creates the backlit lattice wall, rim light, volume and scene settings (once)
 //   2 Reapply From Rig      after editing colours on the Yut_Jade_Look object
 //   3 Restore Previous Look puts fog, ambient, camera and lights back and hides the jade objects
+//   4 Use Softer Preset     writes the calmer 12/4 values into the rig and reapplies
 // Everything is Undo-able. Your own placed objects are never moved or deleted; the backdrop is a
 // normal scene object you can move, scale or delete yourself.
 public static class YutJadeLookSetup
@@ -56,6 +57,27 @@ public static class YutJadeLookSetup
         var rig = FindRig();
         if (rig == null) { Debug.LogWarning("Run 1 Apply Jade Look first."); return; }
         Apply(rig);
+    }
+
+    [MenuItem(Menu + "4 Use Softer Preset")]
+    public static void SofterMenu()
+    {
+        if (!CanEdit()) return;
+        var rig = FindRig();
+        if (rig == null) { ApplyMenu(); return; }
+        var fresh = new GameObject("tmp").AddComponent<YutJadeLookRig>();
+        Undo.RecordObject(rig, "Softer jade preset");
+        rig.wallColor = fresh.wallColor; rig.wainscotColor = fresh.wainscotColor; rig.woodColor = fresh.woodColor;
+        rig.latticeColor = fresh.latticeColor; rig.glowColor = fresh.glowColor; rig.glowIntensity = fresh.glowIntensity;
+        rig.centerWindowGlow = fresh.centerWindowGlow; rig.rimColor = fresh.rimColor; rig.rimIntensity = fresh.rimIntensity;
+        rig.fillColor = fresh.fillColor; rig.fillIntensity = fresh.fillIntensity; rig.fogColor = fresh.fogColor;
+        rig.ambientSky = fresh.ambientSky; rig.ambientEquator = fresh.ambientEquator; rig.ambientGround = fresh.ambientGround;
+        rig.cameraBackground = fresh.cameraBackground; rig.bloomIntensity = fresh.bloomIntensity; rig.bloomThreshold = fresh.bloomThreshold;
+        rig.exposure = fresh.exposure; rig.saturation = fresh.saturation; rig.contrast = fresh.contrast; rig.vignette = fresh.vignette;
+        Object.DestroyImmediate(fresh.gameObject);
+        rig.gameObject.SetActive(true);
+        Apply(rig);
+        Debug.Log("Softer jade preset applied. Save the scene.", rig);
     }
 
     [MenuItem(Menu + "3 Restore Previous Look")]
@@ -111,6 +133,11 @@ public static class YutJadeLookSetup
         SetColor(r.wallMaterial, r.wallColor); SetColor(r.wainscotMaterial, r.wainscotColor);
         SetColor(r.woodMaterial, r.woodColor); SetColor(r.latticeMaterial, r.latticeColor);
         SetColor(r.glowMaterial, r.glowColor * r.glowIntensity);
+        // Behind the 2D character: dimmer, below bloom threshold, so the drawing's outline stays clean.
+        SetColor(r.centerGlowMaterial, r.glowColor * Mathf.Max(.15f, r.glowIntensity * r.centerWindowGlow));
+        var center = r.backdrop ? r.backdrop.Find("Window_Center/Glow") : null;
+        if (center && center.TryGetComponent(out MeshRenderer centerRenderer) && centerRenderer.sharedMaterial != r.centerGlowMaterial)
+        { Undo.RecordObject(centerRenderer, "Center glow"); centerRenderer.sharedMaterial = r.centerGlowMaterial; }
 
         Undo.RecordObject(r.rimLight, "Rim light");
         r.rimLight.color = r.rimColor; r.rimLight.intensity = r.rimIntensity; r.rimLight.range = r.rimRange;
@@ -185,6 +212,7 @@ public static class YutJadeLookSetup
         r.woodMaterial = r.woodMaterial ? r.woodMaterial : MakeMaterial("Jade_Wood");
         r.latticeMaterial = r.latticeMaterial ? r.latticeMaterial : MakeMaterial("Jade_Lattice");
         r.glowMaterial = r.glowMaterial ? r.glowMaterial : MakeMaterial("Jade_Glow");
+        r.centerGlowMaterial = r.centerGlowMaterial ? r.centerGlowMaterial : MakeMaterial("Jade_Glow_Center");
     }
     private static Material MakeMaterial(string name)
     {
