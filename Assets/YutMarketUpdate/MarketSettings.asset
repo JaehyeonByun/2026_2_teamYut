@@ -1,0 +1,58 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1d462983e5f94ba088caebf834f8fcd5, type: 3}
+  m_Name: MarketSettings
+  m_EditorClassIdentifier: Assembly-CSharp::YutMarketSettings
+  items:
+  - title: "\uC22F\uBA39"
+    unlockVisit: 1
+    amount: 2
+    visualPrefab: {fileID: 0}
+  - title: "\uB9E4\uB4ED\uB048"
+    unlockVisit: 1
+    amount: 2
+    visualPrefab: {fileID: 0}
+  - title: "\uBC00\uB78D \uAD6C\uC2AC"
+    unlockVisit: 1
+    amount: 3
+    visualPrefab: {fileID: 0}
+  - title: "\uBD89\uC740 \uC778\uC7A5"
+    unlockVisit: 1
+    amount: 4
+    visualPrefab: {fileID: 0}
+  - title: "\uBA39\uBE5B \uC625"
+    unlockVisit: 2
+    amount: 6
+    visualPrefab: {fileID: 0}
+  - title: "\uD63C\uBD88 \uC2EC\uC9C0"
+    unlockVisit: 3
+    amount: 4
+    visualPrefab: {fileID: 0}
+  medicineCost: 2
+  medicineHealing: 10
+  riskCoins: 2
+  riskDamage: 8
+  offerCooldownRounds: 1
+  incomePerRound: 1
+  speaker: "\uB3C4\uAE68\uBE44"
+  shopGreeting: "\uBA3C\uC800 \uD558\uB098 \uACE8\uB77C. \uB0A8\uC740 \uAC83 \uC911
+    \uD558\uB098\uB294 \uB0B4\uAC00 \uAC00\uC838\uAC08\uAC8C."
+  medicineGreeting: "\uC870\uAE08 \uC9C0\uCCD0 \uBCF4\uC774\uB124. \uC5FD\uC804\uC73C\uB85C
+    \uAE30\uC6B4\uC744 \uB418\uCC3E\uC544 \uBCFC\uB798?"
+  riskGreeting: "\uC774\uBC88 \uD310\uC740 \uC870\uAE08 \uB354 \uC704\uD5D8\uD558\uAC8C
+    \uD574 \uBCFC\uAE4C? \uB300\uAC00\uB294 \uCC59\uACA8 \uC904\uAC8C."
+  acceptedLine: "\uC88B\uC544. \uC57D\uC18D\uC740 \uC774\uBC88 \uD310\uBD80\uD130
+    \uC801\uC6A9\uD560\uAC8C."
+  refusedLine: "\uC2E0\uC911\uD558\uB124. \uADF8\uB7FC \uC6D0\uB798\uB300\uB85C \uACC4\uC18D\uD558\uC790."
+  charactersPerSecond: 32
+  minimumReadingSeconds: 0.6
+  opponentChoiceSeconds: 1.1

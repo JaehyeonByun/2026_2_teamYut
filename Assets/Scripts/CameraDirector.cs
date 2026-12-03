@@ -89,6 +89,8 @@ public class CameraDirector : MonoBehaviour
     }
 
     [SerializeField] private CinemachineCamera shopCamera;
+    public bool HasShopCamera => ready && shopCamera && shopCamera.isActiveAndEnabled;
+    public bool IsShopViewReady => HasShopCamera && !IsBlending && activeTarget == shopCamera;
     public void ShowShop()
     {
         if (ready && !throwFocus && !scaleFocus)

@@ -102,6 +102,8 @@ public class YutTurnManager : MonoBehaviour
     [SerializeField, Min(4)] private int firstShopRound = 5;
     [SerializeField, Min(1)] private int shopInterval = 10;
     [SerializeField, Range(0,1)] private float offerChance = .30f;
+    [SerializeField] private YutMarketSettings marketSettings;
+    [SerializeField] private YutMarketView marketView;
     private YutMarket market;
 
     private IEnumerator Start()
@@ -146,7 +148,7 @@ public class YutTurnManager : MonoBehaviour
             legacyResultWasEnabled=resultText.enabled;
             soulUIInitialized=soulResultUI.isActiveAndEnabled && soulResultUI.Initialize(cameraBrain.GetComponent<Camera>(),resultText.font);
         }
-        if(enableMarket) market = new YutMarket(transform);
+        if(enableMarket) market = new YutMarket(transform, marketSettings, marketView, opponentReaction);
         RestartMatch();
     }
     private bool ValidateSetup()
@@ -861,6 +863,8 @@ public class YutTurnManager : MonoBehaviour
         SetState(TurnState.SetupError, "Setup error: " + reason + " (see Console)");
         Debug.LogError("YutTurnManager: " + reason, this);
     }
+    private void OnDestroy() { market?.Dispose(); }
+
     private void OnDisable()
     {
         market?.Reset();

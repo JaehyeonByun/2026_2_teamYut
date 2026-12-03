@@ -1,123 +1,155 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
-// Lifetime is owned by the manager; the market never starts a turn of its own.
+// The turn manager owns this coroutine. Cancelling or resetting closes all presentation.
 public sealed class YutMarket
 {
     readonly Transform owner;
     readonly System.Random random = new System.Random();
-    readonly int[,] items = new int[2,6];
-    readonly bool[] freshWard = new bool[2];
-    int round, visits, coins, roundBonus, selection = -1;
+    readonly YutMarketRules rules = new YutMarketRules();
+    readonly YutMarketSettings settings;
+    readonly YutMarketView view;
+    readonly OpponentReactionController reaction;
+    readonly bool ownsSettings;
+    int selection = -1;
     GameObject overlay;
     Font font;
-    static readonly string[] names = {"숯먹", "매듭끈", "밀랍 구슬", "붉은 인장", "먹빛 옥", "혼불 심지"};
-    static readonly string[] effects = {"완주 피해 +2", "받는 완주 피해 −2", "말을 잡으면 체력 3 회복",
-        "업은 말 완주 시 피해 +4", "매 라운드 처음 받는 완주 피해 −6", "매 라운드 시작 시 체력 4 회복"};
-    public YutMarket(Transform owner) { this.owner = owner; }
-    public void Reset()
+    public YutMarket(Transform owner, YutMarketSettings settings = null,
+        YutMarketView view = null, OpponentReactionController reaction = null)
     {
-        Close(); round = visits = coins = roundBonus = 0;
-        Array.Clear(items,0,items.Length); Array.Clear(freshWard,0,2);
+        this.owner = owner; this.view = view; this.reaction = reaction;
+        ownsSettings = !settings;
+        this.settings = settings ? settings : ScriptableObject.CreateInstance<YutMarketSettings>();
     }
+    public void Reset() { Close(); rules.Reset(); }
+    public void Dispose() { Reset(); if (ownsSettings && settings) UnityEngine.Object.Destroy(settings); }
 #if UNITY_EDITOR
-    public void SetCompletedRoundsForPreview(int completed){ round=completed; }
+    public void SetCompletedRoundsForPreview(int completed) { rules.SetCompletedRoundsForPreview(completed); }
 #endif
+    int Amount(int i) => Mathf.Max(0, settings.GetItem(i).amount);
     public int FinishModifier(bool player, int members)
     {
-        int a = player ? 0 : 1, d = 1-a;
-        int shield = freshWard[d] ? 6*items[d,4] : 0;
-        freshWard[d] = false;
-        return roundBonus + 2*items[a,0] + (members>=2 ? 4*items[a,3] : 0) - 2*items[d,1] - shield;
+        var amounts = new int[6]; for (int i = 0; i < 6; i++) amounts[i] = Amount(i);
+        return rules.FinishModifier(player, members, amounts);
     }
     public void Captured(bool player, DuelHealth hp)
-    {
-        int n=items[player?0:1,2];
-        if(n>0) hp.Heal(player,3*n);
-    }
+    { int n = rules.Count(player, 2); if (n > 0) hp.Heal(player, Amount(2) * n); }
     public IEnumerator BeginRound(DuelHealth hp, CameraDirector camera, int first, int interval, float chance)
     {
-        round++; roundBonus = 0;
-        if(round<=3) yield break;
-        coins++;
-        first=Math.Max(first,4);
-        bool shop = round>=first && (round-first)%Math.Max(1,interval)==0;
-        if(shop || random.NextDouble()<chance)
+        bool shop = rules.BeginRound(first, interval, settings.incomePerRound);
+        if (rules.Round <= 3) yield break;
+        bool offer = !shop && rules.CanOffer(settings.offerCooldownRounds) && random.NextDouble() < Mathf.Clamp01(chance);
+        try
         {
-            camera.EndThrowFocus();
-            if(shop) camera.ShowShop(); else camera.ShowDefault();
-            yield return null;
-            float timeout=Time.unscaledTime+3f;
-            while(camera.IsBlending && Time.unscaledTime<timeout) yield return null;
-            if(shop)
+            if (shop || offer)
             {
-                visits++;
-                var pool=new List<int>{0,1,2,3};
-                if(visits>=2) pool.Add(4);
-                if(visits>=3) pool.Add(5);
-                var picks=new int[3]; var labels=new string[3];
-                for(int i=0;i<3;i++)
+                camera.EndThrowFocus();
+                bool physical = shop && view && view.Ready && camera.HasShopCamera;
+                if (shop) camera.ShowShop(); else camera.ShowDefault();
+                yield return null;
+                float timeout = Time.unscaledTime + 3f;
+                while (camera.IsBlending && Time.unscaledTime < timeout) yield return null;
+                // Never accept invisible world clicks if a different virtual camera won priority.
+                physical = physical && camera.IsShopViewReady;
+                if (shop)
                 {
-                    int k=random.Next(pool.Count); picks[i]=pool[k]; pool.RemoveAt(k);
-                    labels[i]=Describe(picks[i]);
+                    var unlocks = new int[6];
+                    for (int i = 0; i < 6; i++) unlocks[i] = Mathf.Max(1, settings.GetItem(i).unlockVisit);
+                    int eligible = 0; foreach (int unlock in unlocks) if (unlock <= rules.Visits) eligible++;
+                    if (eligible < 3)
+                    {
+                        Debug.LogWarning("Market: at least three items must unlock on visit one. Using original unlocks for this visit.");
+                        unlocks = new[] { 1, 1, 1, 1, 2, 3 };
+                    }
+                    int[] picks = rules.Draw(unlocks, random);
+                    string[] labels = new string[3];
+                    for (int i = 0; i < 3; i++) labels[i] = settings.Describe(picks[i]);
+                    Show("영혼 장터", settings.shopGreeting + "\n이번 선택은 무료야.", labels, physical, picks);
+                    while (selection < 0) yield return null;
+                    int mine = selection;
+                    rules.Award(true, picks[mine]);
+                    if (physical) view.MarkTaken(mine);
+                    if (reaction) reaction.SetThinking(true);
+                    Show(settings.speaker, "그걸 골랐구나. 그럼 내 몫은…", Array.Empty<string>());
+                    yield return new WaitForSecondsRealtime(Mathf.Max(settings.opponentChoiceSeconds,
+                        "그걸 골랐구나. 그럼 내 몫은…".Length / Mathf.Max(1, settings.charactersPerSecond)));
+                    int theirs = YutMarketRules.ChooseOpponentSlot(mine, random);
+                    rules.Award(false, picks[theirs]);
+                    if (physical) view.MarkTaken(theirs);
+                    if (reaction) reaction.SetThinking(false);
+                    Show(settings.speaker, $"나는 {settings.GetItem(picks[theirs]).title}을 가져갈게.\n" +
+                        $"내 획득: {settings.Describe(picks[mine])}\n상대 획득: {settings.Describe(picks[theirs])}", new[] { "판으로 돌아가기" });
                 }
-                Show("도깨비 장터", "한 가지를 가져가면 도깨비가 남은 둘 중 하나를 가져간다. (무료)",labels);
-                while(selection<0) yield return null;
-                int mine=selection, theirs=(mine+1+random.Next(2))%3;
-                items[0,picks[mine]]++; items[1,picks[theirs]]++;
-                Show("획득", "나: "+names[picks[mine]]+"   /   도깨비: "+names[picks[theirs]],new[]{"판으로 돌아가기"});
+                else
+                {
+                    rules.MarkOffer();
+                    int cost = Mathf.Max(1, settings.medicineCost);
+                    bool medicine = rules.Coins >= cost && hp.PlayerHP < hp.PlayerMaxHP && random.Next(2) == 0;
+                    string terms = medicine ? $"엽전 {cost}개 지불 → 체력 최대 {settings.medicineHealing} 회복. 즉시 적용." :
+                        $"엽전 {settings.riskCoins}개 획득 → 이번 라운드 양쪽 완주 피해 +{settings.riskDamage}.\n다음 플레이어 턴 시작에 종료.";
+                    if (reaction) reaction.SetThinking(true);
+                    Show(settings.speaker + "의 제의", (medicine ? settings.medicineGreeting : settings.riskGreeting) +
+                        "\n" + terms, new[] { "받아들인다", "거절한다" });
+                    while (selection < 0) yield return null;
+                    bool accepted = selection == 0;
+                    string report = settings.refusedLine;
+                    if (accepted && medicine && rules.TryPay(cost))
+                        report = settings.acceptedLine + $"\n엽전 −{cost} · 체력 {hp.Heal(true, Mathf.Max(0, settings.medicineHealing))} 회복";
+                    else if (accepted && !medicine)
+                    {
+                        rules.AcceptRisk(settings.riskCoins, settings.riskDamage);
+                        report = settings.acceptedLine + $"\n엽전 +{settings.riskCoins} · 이번 라운드 양쪽 완주 피해 +{settings.riskDamage}";
+                    }
+                    if (reaction) reaction.SetThinking(false);
+                    Show(settings.speaker, report, new[] { "계속" });
+                }
+                while (selection < 0) yield return null;
+                Close();
             }
-            else
-            {
-                bool medicine=coins>=2 && hp.PlayerHP<hp.PlayerMaxHP && random.Next(2)==0;
-                Show("도깨비의 제의", medicine ? "엽전 2개를 주면 지금 체력을 10까지 회복한다." :
-                    "엽전 2개를 받는 대신 이번 라운드에는 양쪽 모두 완주 피해 +8.",new[]{"받아들인다","거절한다"});
-                while(selection<0) yield return null;
-                bool accepted=selection==0;
-                string report="거래 없이 이번 판을 이어간다.";
-                if(accepted && medicine){ coins-=2; report="체력 "+hp.Heal(true,10)+" 회복"; }
-                else if(accepted){coins+=2;roundBonus=8;report="엽전 +2 · 이번 라운드 양쪽 완주 피해 +8";}
-                Show("제의 결과", report,new[]{"계속"});
-            }
-            while(selection<0) yield return null;
-            Close();
+            for (int i = 0; i < 2; i++)
+                if (rules.Count(i == 0, 5) > 0) hp.Heal(i == 0, Amount(5) * rules.Count(i == 0, 5));
         }
-        for(int i=0;i<2;i++)
-        {
-            freshWard[i]=true;
-            if(items[i,5]>0) hp.Heal(i==0,4*items[i,5]);
-        }
+        finally { Close(); }
     }
-    static string Describe(int i) => (i<4?"[일반] ":i<5?"[희귀] ":"[영웅] ")+names[i]+"  ·  "+effects[i];
+    void CloseOverlay()
+    {
+        if (overlay) { overlay.SetActive(false); UnityEngine.Object.Destroy(overlay); }
+        overlay = null; selection = -1;
+    }
     void Close()
     {
-        if(overlay){overlay.SetActive(false);UnityEngine.Object.Destroy(overlay);}
-        overlay=null;selection=-1;
+        CloseOverlay(); if (view) view.Close();
+        if (reaction) reaction.SetThinking(false);
     }
-    void Show(string title,string info,string[] choices)
+    void Show(string title, string info, string[] choices, bool physical = false, int[] picks = null)
     {
-        Close();
-        if(!font) font=YutFontSettings.ResolveSource();
-        if(!font) font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        overlay=new GameObject("Yut Market",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster));
-        overlay.transform.SetParent(owner,false);
-        var canvas=overlay.GetComponent<Canvas>(); canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=32000;
-        var scaler=overlay.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution=new Vector2(1280,720);scaler.matchWidthOrHeight=.5f;
-        var bg=Box(overlay.transform,"Shade",Vector2.zero,Vector2.one,new Color(.02f,.02f,.04f,.55f));
-        var panel=Box(bg,"Market",new Vector2(.15f,.10f),new Vector2(.85f,.78f),new Color(.115f,.09f,.115f,.98f));
-        Label(panel,title+"   |   "+round+"라운드   ·   엽전 "+coins,.80f,.98f,32);
-        Label(panel,info,.60f,.80f,25);
-        for(int i=0;i<choices.Length;i++)
+        CloseOverlay();
+        string header = $"{title}  |  {rules.Round}라운드 · 엽전 {rules.Coins}";
+        if (view && view.Ready)
         {
-            float top=.58f-i*.17f;
-            var r=Box(panel,"Choice",new Vector2(.07f,top-.14f),new Vector2(.93f,top),new Color(.31f,.21f,.22f,1));
-            Label(r,choices[i],0,1,24);
-            var button=r.gameObject.AddComponent<Button>();button.targetGraphic=r.GetComponent<Image>();
-            int ix=i;button.onClick.AddListener(()=>{if(selection<0)selection=ix;});
+            view.Present(header, info, choices, i => { if (selection < 0) selection = i; }, settings, physical, picks);
+            return;
+        }
+        // Backward compatible fallback before the scene setup menu is run.
+        if (!font) font = YutFontSettings.ResolveSource();
+        if (!font) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        overlay = new GameObject("Yut Market", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+        overlay.transform.SetParent(owner, false);
+        var canvas = overlay.GetComponent<Canvas>(); canvas.renderMode = RenderMode.ScreenSpaceOverlay; canvas.sortingOrder = 32000;
+        var scaler = overlay.GetComponent<CanvasScaler>(); scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1280, 720); scaler.matchWidthOrHeight = .5f;
+        var panel = Box(overlay.transform, "Dialogue", new Vector2(.08f, .025f), new Vector2(.92f, .4f), new Color(.10f,.075f,.13f,.98f));
+        Label(panel, header, .82f, 1, 23); Label(panel, info, .36f, .82f, 22);
+        for (int i = 0; i < choices.Length; i++)
+        {
+            float width = .94f / choices.Length;
+            var r = Box(panel, "Choice", new Vector2(.03f+i*width,.02f), new Vector2(.03f+(i+1)*width-.015f,.35f), new Color(.30f,.20f,.25f,1));
+            Label(r, choices[i], 0, 1, 20);
+            var button = r.gameObject.AddComponent<Button>(); button.targetGraphic = r.GetComponent<Image>();
+            int index = i; float readyAt = Time.unscaledTime + Mathf.Max(.1f, settings.minimumReadingSeconds);
+            button.onClick.AddListener(() => { if (selection < 0 && Time.unscaledTime >= readyAt) selection = index; });
         }
     }
     static RectTransform Rect(Transform parent,string name,Vector2 lo,Vector2 hi)
