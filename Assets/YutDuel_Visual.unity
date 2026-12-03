@@ -25330,7 +25330,7 @@ MonoBehaviour:
   useSoulResultUI: 1
   hideLegacyResultText: 1
   soulResultUI: {fileID: 0}
-  usePowerCharge: 1
+  usePowerCharge: 0
   useDestinationClicks: 1
   createPlayerViewButtons: 1
   cameraDirector: {fileID: 1530511646}
@@ -25355,8 +25355,8 @@ MonoBehaviour:
   comboStepPause: 0.16
   enableMarket: 1
   firstShopRound: 5
-  shopInterval: 10
-  offerChance: 0.3
+  shopInterval: 4
+  offerChance: 0.2
   marketSettings: {fileID: 11400000, guid: 0bc2be6c694aa4b4291c12f9bc805031, type: 2}
   marketView: {fileID: 1565449441}
 --- !u!4 &1585189672
