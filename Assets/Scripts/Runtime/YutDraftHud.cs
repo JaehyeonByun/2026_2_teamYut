@@ -31,6 +31,9 @@ public sealed class YutDraftHud : MonoBehaviour
 
     void Awake()
     {
+        // Older HUD prefabs (before 12/4 05:00) carried a screen-space bubble; keep it hidden.
+        var legacyBubble = transform.Find("SpeechBubble");
+        if (legacyBubble) legacyBubble.gameObject.SetActive(false);
         if (!bubble) bubble = FindFirstObjectByType<YutSpeechBubble>(FindObjectsInactive.Include);
         ResetCandles();
     }
@@ -48,7 +51,8 @@ public sealed class YutDraftHud : MonoBehaviour
         if (candles == null) return;
         for (int i = 0; i < candles.Length; i++)
         {
-            if (candles[i]) candles[i].sprite = i < unlockedCandles ? unlitSprite : lockedSprite;
+            // Older prefabs have no unlit sprite yet: fall back to the lit one rather than a blank square.
+            if (candles[i]) candles[i].sprite = i < unlockedCandles ? (unlitSprite ? unlitSprite : litSprite) : lockedSprite;
             if (candleResults != null && i < candleResults.Length && candleResults[i]) candleResults[i].text = "";
         }
     }
