@@ -12,7 +12,7 @@ public sealed class YutSavedResult
 
 public sealed class YutThrow
 {
-    // Bit i is 1 when stick i shows its flat face. Four independent 50/50 faces.
+    // Bit i is 1 when stick i shows its flat face. See RollMask for the probability model.
     public int FaceMask { get; }
     public int Steps { get; }
     private YutThrow(int mask, int steps) { FaceMask = mask; Steps = steps; }
@@ -22,6 +22,28 @@ public sealed class YutThrow
         int flat = 0;
         for (int i = 0; i < 4; i++) flat += (mask >> i) & 1;
         return new YutThrow(mask, flat == 0 ? 5 : flat);
+    }
+    // Probability throw (user decision 2026-12-04): each stick shows its flat face with flatChance.
+    // Real yut sticks land flat-up about 60% of the time: Do 15%, Gae 35%, Geol 35%, Yut 13%, Mo 2.6%.
+    public static int RollMask(Random random, double flatChance)
+    {
+        double p = Math.Max(0.0, Math.Min(1.0, flatChance));
+        int mask = 0;
+        for (int i = 0; i < 4; i++) if (random.NextDouble() < p) mask |= 1 << i;
+        return mask;
+    }
+    public static double Probability(int steps, double flatChance)
+    {
+        double p = Math.Max(0.0, Math.Min(1.0, flatChance)), q = 1 - p;
+        switch (steps)
+        {
+            case 1: return 4 * p * q * q * q;
+            case 2: return 6 * p * p * q * q;
+            case 3: return 4 * p * p * p * q;
+            case 4: return p * p * p * p;
+            case 5: return q * q * q * q;
+            default: return 0;
+        }
     }
     public static YutThrow Roll(Random random)
     {

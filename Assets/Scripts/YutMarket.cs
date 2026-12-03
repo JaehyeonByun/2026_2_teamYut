@@ -14,7 +14,8 @@ public sealed class YutMarket
     readonly OpponentReactionController reaction;
     readonly bool ownsSettings;
     int selection = -1;
-    GameObject overlay;
+    GameObject overlay, hud;
+    Text hudText;
     Font font;
     public YutMarket(Transform owner, YutMarketSettings settings = null,
         YutMarketView view = null, OpponentReactionController reaction = null)
@@ -23,12 +24,14 @@ public sealed class YutMarket
         ownsSettings = !settings;
         this.settings = settings ? settings : ScriptableObject.CreateInstance<YutMarketSettings>();
     }
-    public void Reset() { Close(); rules.Reset(); }
-    public void Dispose() { Reset(); if (ownsSettings && settings) UnityEngine.Object.Destroy(settings); }
+    public void Reset() { Close(); rules.Reset(); RefreshHud(); }
+    public void Dispose() { Reset(); if (hud) UnityEngine.Object.Destroy(hud); if (ownsSettings && settings) UnityEngine.Object.Destroy(settings); }
 #if UNITY_EDITOR
     public void SetCompletedRoundsForPreview(int completed) { rules.SetCompletedRoundsForPreview(completed); }
 #endif
     int Amount(int i) => Mathf.Max(0, settings.GetItem(i).amount);
+    // Attacker-side finish bonus without consuming the defender's ward (used by the opponent AI).
+    public int AttackBonus(bool player) => rules.RoundBonus + Amount(0) * rules.Count(player, 0);
     public int FinishModifier(bool player, int members)
     {
         var amounts = new int[6]; for (int i = 0; i < 6; i++) amounts[i] = Amount(i);
@@ -111,7 +114,41 @@ public sealed class YutMarket
             for (int i = 0; i < 2; i++)
                 if (rules.Count(i == 0, 5) > 0) hp.Heal(i == 0, Amount(5) * rules.Count(i == 0, 5));
         }
-        finally { Close(); }
+        finally { Close(); RefreshHud(); }
+    }
+    // Always-visible owned items and coins (handoff deck p.6: check owned effects at turn start).
+    string Inventory(bool player)
+    {
+        var parts = new System.Collections.Generic.List<string>();
+        for (int i = 0; i < 6; i++)
+        {
+            int n = rules.Count(player, i);
+            if (n > 0) parts.Add(settings.GetItem(i).title + (n > 1 ? " x" + n : ""));
+        }
+        return parts.Count == 0 ? "없음" : string.Join(", ", parts);
+    }
+    void RefreshHud()
+    {
+        bool any = rules.Coins > 0;
+        for (int i = 0; i < 6 && !any; i++) any = rules.Count(true, i) > 0 || rules.Count(false, i) > 0;
+        if (!any) { if (hud) hud.SetActive(false); return; }
+        if (!hud)
+        {
+            if (!font) font = YutFontSettings.ResolveSource();
+            if (!font) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            hud = new GameObject("Yut Item HUD", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
+            hud.transform.SetParent(owner, false);
+            var canvas = hud.GetComponent<Canvas>(); canvas.renderMode = RenderMode.ScreenSpaceOverlay; canvas.sortingOrder = 70;
+            var scaler = hud.GetComponent<CanvasScaler>(); scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1280, 720); scaler.matchWidthOrHeight = .5f;
+            var box = Box(hud.transform, "Items", new Vector2(.01f, .015f), new Vector2(.42f, .135f), new Color(.06f, .05f, .06f, .72f));
+            box.GetComponent<Image>().raycastTarget = false;
+            Label(box, "", 0f, 1f, 18);
+            hudText = box.GetComponentInChildren<Text>();
+            hudText.alignment = TextAnchor.MiddleLeft;
+        }
+        hud.SetActive(true);
+        hudText.text = $"엽전 {rules.Coins}\n내 물건: {Inventory(true)}\n{settings.speaker}: {Inventory(false)}";
     }
     void CloseOverlay()
     {
