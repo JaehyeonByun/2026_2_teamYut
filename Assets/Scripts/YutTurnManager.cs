@@ -114,7 +114,7 @@ public class YutTurnManager : MonoBehaviour
     [SerializeField, Range(0.05f,0.95f)] private float flatSideChance = 0.6f;
     [Header("Draft screen UI (optional, found automatically)")]
     [SerializeField] private YutDraftHud draftHud;
-    private int turnNumber; // one side's turn = 1 turn
+    private int turnNumber; // 1 turn = my turn + the opponent's turn (12/4); counted at my turn start
     [Header("Opponent AI")]
     [Tooltip("0 = always the best-scored move, 1 = fully random (old behaviour).")]
     [SerializeField, Range(0,1)] private float opponentRandomness = .25f;
@@ -284,6 +284,7 @@ public class YutTurnManager : MonoBehaviour
         YutThrow generated = YutThrow.FromMask(throwPresenter.LastCompletedMask);
         int steps = generated.Steps;
         if (!playerPool.RecordRoll(steps)) { Fail("Roll had no matching roll credit."); yield break; }
+        if (draftHud) draftHud.LightCandle(playerPool.RollsTaken - 1, steps);
         latestRoll = "Player: " + YutThrow.Name(steps) + " (" + steps + " steps) | Power " + Mathf.RoundToInt(power*100f) + "%";
         lastOutcome = (forced ? "[TEST] " : "") + "Player rolled " + YutThrow.Name(steps) + ".";
         if (!forced) Debug.Log($"Player face mask: {generated.FaceMask}, result: {steps}", this);
@@ -447,7 +448,6 @@ public class YutTurnManager : MonoBehaviour
 
     private IEnumerator OpponentTurn()
     {
-        turnNumber++;
         if(draftHud) draftHud.SetTurn(false, turnNumber);
         duelHealth.BeginTurn(false);
         opponentPool.BeginTurn();
@@ -485,6 +485,7 @@ public class YutTurnManager : MonoBehaviour
                 { Fail("Opponent throw failed: " + throwPresenter.LastError); yield break; }
                 YutThrow roll = YutThrow.FromMask(throwPresenter.LastCompletedMask);
                 if (!opponentPool.RecordRoll(roll.Steps)) { Fail("Opponent roll rejected."); yield break; }
+                if (draftHud) draftHud.LightCandle(opponentPool.RollsTaken - 1, roll.Steps);
                 latestRoll = "Opponent: " + YutThrow.Name(roll.Steps) + " (" + roll.Steps + " steps)";
                 SetState(TurnState.OpponentThinking, "Opponent rolled " + YutThrow.Name(roll.Steps));
                 if (roll.Steps >= 4 && opponentReaction != null) opponentReaction.OnGoodRoll();

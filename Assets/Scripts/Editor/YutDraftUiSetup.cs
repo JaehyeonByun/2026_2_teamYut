@@ -4,9 +4,10 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // Tools > Yut Duel > UI
-//   1 Create Draft UI Prefabs   imports Assets/YutUI/Sprites as sprites and saves
-//                               Assets/YutUI/Prefabs/YutDraftHUD.prefab (+ one prefab per element)
-//   2 Add Draft UI To Scene     places YutDraftHUD in the open scene (once)
+//   1 Create Draft UI Prefabs   imports Assets/YutUI/Sprites as sprites and saves (overwrites)
+//                               Assets/YutUI/Prefabs/YutDraftHUD.prefab (screen: turn plate, throw candles)
+//                               Assets/YutUI/Prefabs/SpeechBubbleWorld.prefab (world space, beside the character)
+//   2 Add Draft UI To Scene     places whichever of the two is missing in the open scene
 // The prefabs are temporary art; replace sprites or edit the prefab freely.
 public static class YutDraftUiSetup
 {
@@ -14,6 +15,9 @@ public static class YutDraftUiSetup
     const string Sprites = "Assets/YutUI/Sprites/";
     const string Prefabs = "Assets/YutUI/Prefabs";
     const string HudPath = Prefabs + "/YutDraftHUD.prefab";
+    const string BubblePath = Prefabs + "/SpeechBubbleWorld.prefab";
+    // Bubble size in the world: 640 x 300 UI units * 0.0025 = 1.6 m x 0.75 m.
+    const float BubbleScale = .0025f;
 
     [MenuItem(Menu + "1 Create Draft UI Prefabs")]
     public static void Create()
@@ -26,8 +30,10 @@ public static class YutDraftUiSetup
         var plate = Sprite("ui_turn_plate", new Vector4(44, 40, 44, 40));
         var frame = Sprite("ui_tally_frame", new Vector4(40, 40, 40, 40));
         var lit = Sprite("ui_candle_lit", Vector4.zero);
-        var outSprite = Sprite("ui_candle_out", Vector4.zero);
-        if (!body || !tail || !plate || !frame || !lit || !outSprite) { Debug.LogError("Draft UI sprites missing in " + Sprites); return; }
+        var unlit = Sprite("ui_candle_unlit", Vector4.zero);
+        var locked = Sprite("ui_candle_out", Vector4.zero);
+        var coin = Sprite("ui_coin", Vector4.zero);
+        if (!body || !tail || !plate || !frame || !lit || !unlit || !locked || !coin) { Debug.LogError("Draft UI sprites missing in " + Sprites); return; }
         if (!AssetDatabase.IsValidFolder(Prefabs)) AssetDatabase.CreateFolder("Assets/YutUI", "Prefabs");
 
         var root = new GameObject("YutDraftHUD", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
@@ -35,7 +41,7 @@ public static class YutDraftUiSetup
         var scaler = root.GetComponent<CanvasScaler>(); scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920, 1080); scaler.matchWidthOrHeight = .5f;
         var hud = root.AddComponent<YutDraftHud>();
-        hud.litSprite = lit; hud.outSprite = outSprite;
+        hud.litSprite = lit; hud.unlitSprite = unlit; hud.lockedSprite = locked;
 
         // Top centre: "(누구) 차례 | X턴"
         var turn = Node("TurnPlate", root.transform, new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -22), new Vector2(560, 96));
@@ -43,30 +49,33 @@ public static class YutDraftUiSetup
         hud.turnLabel = Label(Node("Label", turn, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, true), font, 40, new Color(.93f, .89f, .82f));
         hud.turnLabel.text = "나 차례  |  1턴";
 
-        // Top right: speech bubble with a tail pointing at the character (left).
-        var bubble = Node("SpeechBubble", root.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-50, -120), new Vector2(640, 300));
-        var tailRect = Node("Tail", bubble, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(-110, -34), new Vector2(140, 140));
-        Img(tailRect, tail, false);
-        var bodyRect = Node("Body", bubble, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, true);
-        Img(bodyRect, body, true);
-        tailRect.SetAsLastSibling(); // tail's paper edge covers the body outline where they join
-        hud.bubbleText = Label(Node("Text", bubble, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, true, new Vector4(56, 40, 56, 40)), font, 38, new Color(.10f, .08f, .07f));
-        hud.bubbleText.text = "(대사)";
-        hud.bubbleRoot = bubble.gameObject;
-
-        // Top left: four candles in a frame (lit / crossed out).
-        var tally = Node("CandleTally", root.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(24, -22), new Vector2(520, 170));
+        // Top left: one candle per throw. Unlocked = unlit until thrown, locked = X (future shop unlock).
+        var tally = Node("CandleTally", root.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(24, -22), new Vector2(520, 190));
         Img(tally, frame, true);
         hud.candles = new Image[4];
+        hud.candleResults = new Text[4];
         for (int i = 0; i < 4; i++)
         {
-            var c = Node("Candle_" + (i + 1), tally, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(40 + i * 120, 0), new Vector2(90, 150));
-            c.pivot = new Vector2(0, .5f);
-            hud.candles[i] = Img(c, i < 2 ? lit : outSprite, false);
+            var c = Node("Candle_" + (i + 1), tally, new Vector2(0, 1), new Vector2(0, 1), new Vector2(40 + i * 120, -14), new Vector2(90, 124));
+            c.pivot = new Vector2(0, 1);
+            hud.candles[i] = Img(c, i < hud.unlockedCandles ? unlit : locked, false);
+            var label = Node("Result", c, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, -24), new Vector2(110, 40));
+            hud.candleResults[i] = Label(label, font, 30, new Color(.96f, .90f, .78f));
+            hud.candleResults[i].text = "";
         }
 
+        // Under the candles: coin icon on the left, count on the right.
+        var coins = Node("CoinCounter", root.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(24, -224), new Vector2(240, 84));
+        Img(coins, frame, true);
+        var icon = Node("CoinIcon", coins, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(14, 0), new Vector2(70, 70));
+        icon.pivot = new Vector2(0, .5f);
+        Img(icon, coin, false);
+        hud.coinText = Label(Node("Count", coins, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, true, new Vector4(96, 8, 16, 8)), font, 40, new Color(.98f, .90f, .66f));
+        hud.coinText.alignment = TextAnchor.MiddleLeft;
+        hud.coinText.text = "x 0";
+
         // One prefab per element (reusable separately) and the whole HUD.
-        foreach (var part in new[] { turn, bubble, tally })
+        foreach (var part in new[] { turn, tally, coins })
         {
             var copy = Object.Instantiate(part.gameObject);
             copy.name = part.name;
@@ -75,6 +84,24 @@ public static class YutDraftUiSetup
         }
         PrefabUtility.SaveAsPrefabAsset(root, HudPath);
         Object.DestroyImmediate(root);
+
+        // World-space speech bubble (a separate root: an overlay canvas cannot hold a world-space one).
+        var bubbleRoot = new GameObject("SpeechBubbleWorld", typeof(RectTransform), typeof(Canvas));
+        var bubbleRect = (RectTransform)bubbleRoot.transform;
+        bubbleRect.sizeDelta = new Vector2(640, 300);
+        bubbleRect.localScale = Vector3.one * BubbleScale;
+        bubbleRoot.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+        var speech = bubbleRoot.AddComponent<YutSpeechBubble>();
+        var content = Node("Content", bubbleRoot.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, true);
+        var bodyRect = Node("Body", content, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, true);
+        Img(bodyRect, body, true);
+        var tailRect = Node("Tail", content, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(-110, -34), new Vector2(140, 140));
+        Img(tailRect, tail, false); // after Body: its paper edge covers the outline where they join
+        speech.text = Label(Node("Text", content, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, true, new Vector4(56, 40, 56, 40)), font, 38, new Color(.10f, .08f, .07f));
+        speech.text.text = "(대사)";
+        speech.content = content.gameObject;
+        PrefabUtility.SaveAsPrefabAsset(bubbleRoot, BubblePath);
+        Object.DestroyImmediate(bubbleRoot);
         AssetDatabase.SaveAssets();
         Selection.activeObject = AssetDatabase.LoadAssetAtPath<GameObject>(HudPath);
         Debug.Log("Draft UI prefabs saved in " + Prefabs + ". Use 2 Add Draft UI To Scene, then save the scene.");
@@ -84,15 +111,30 @@ public static class YutDraftUiSetup
     public static void AddToScene()
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode) { Debug.LogWarning("Stop Play mode first."); return; }
-        if (Object.FindFirstObjectByType<YutDraftHud>(FindObjectsInactive.Include)) { Debug.Log("YutDraftHUD is already in the scene."); return; }
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(HudPath);
-        if (!prefab) { Create(); prefab = AssetDatabase.LoadAssetAtPath<GameObject>(HudPath); }
-        if (!prefab) return;
+        if (!AssetDatabase.LoadAssetAtPath<GameObject>(HudPath) || !AssetDatabase.LoadAssetAtPath<GameObject>(BubblePath)) Create();
+        GameObject added = null;
+        if (!Object.FindFirstObjectByType<YutDraftHud>(FindObjectsInactive.Include))
+            added = Place(HudPath, null);
+        if (!Object.FindFirstObjectByType<YutSpeechBubble>(FindObjectsInactive.Include))
+        {
+            // Beside the character's head, facing the default camera (which looks along +Z).
+            var opponent = GameObject.Find("OpponentRoot");
+            Vector3 head = opponent ? opponent.transform.position + new Vector3(0f, 1.05f, .2f) : new Vector3(0f, 2.05f, 1.3f);
+            added = Place(BubblePath, head + new Vector3(1.05f, 0f, 0f));
+        }
+        if (!added) { Debug.Log("Draft UI and speech bubble are already in the scene."); return; }
+        Selection.activeGameObject = added;
+        Debug.Log("Draft UI placed. Move SpeechBubbleWorld in the Scene view if it overlaps the character. Save the scene.", added);
+    }
+    static GameObject Place(string path, Vector3? position)
+    {
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        if (!prefab) return null;
         var instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+        if (position.HasValue) { instance.transform.position = position.Value; instance.transform.rotation = Quaternion.identity; }
         Undo.RegisterCreatedObjectUndo(instance, "Add draft UI");
         EditorSceneManager.MarkSceneDirty(instance.scene);
-        Selection.activeGameObject = instance;
-        Debug.Log("Draft UI added. The turn plate and bubble update automatically during play. Save the scene.", instance);
+        return instance;
     }
 
     static Sprite Sprite(string name, Vector4 border)
