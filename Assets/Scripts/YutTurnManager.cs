@@ -105,6 +105,15 @@ public class YutTurnManager : MonoBehaviour
     [SerializeField] private YutMarketSettings marketSettings;
     [SerializeField] private YutMarketView marketView;
     private YutMarket market;
+    public enum ThrowMode { Probability, Physics }
+    [Header("Yut throw")]
+    [Tooltip("Probability: result decided first, scripted motion (default). Physics: legacy rigidbody throw.")]
+    [SerializeField] private ThrowMode throwMode = ThrowMode.Probability;
+    [Tooltip("Chance that one stick lands flat side up. 0.6 = real yut: Do 15%, Gae 35%, Geol 35%, Yut 13%, Mo 2.6%. 0.5 = old even odds.")]
+    [SerializeField, Range(0.05f,0.95f)] private float flatSideChance = 0.6f;
+    [Header("Opponent AI")]
+    [Tooltip("0 = always the best-scored move, 1 = fully random (old behaviour).")]
+    [SerializeField, Range(0,1)] private float opponentRandomness = .25f;
 
     private IEnumerator Start()
     {
@@ -263,9 +272,10 @@ public class YutTurnManager : MonoBehaviour
             int forcedSteps = testPlayerRolls.Dequeue();
             yield return throwPresenter.PlayThrow(forcedSteps == 5 ? 0 : (1 << forcedSteps) - 1, false, power);
         }
-        else yield return throwPresenter.PlayPhysicalThrow(false, power);
+        else if (throwMode == ThrowMode.Physics) yield return throwPresenter.PlayPhysicalThrow(false, power);
+        else yield return throwPresenter.PlayScriptedThrow(YutThrow.RollMask(playerRollRandom, flatSideChance), false, power);
         if (throwPresenter.LastCompletedMask < 0)
-        { Fail("Physical throw failed: " + throwPresenter.LastError); yield break; }
+        { Fail("Throw failed: " + throwPresenter.LastError); yield break; }
         YutThrow generated = YutThrow.FromMask(throwPresenter.LastCompletedMask);
         int steps = generated.Steps;
         if (!playerPool.RecordRoll(steps)) { Fail("Roll had no matching roll credit."); yield break; }
@@ -460,9 +470,10 @@ public class YutTurnManager : MonoBehaviour
                 yield return new WaitForSeconds(throwLeadSeconds);
                 float power = 0.35f + (float)opponentPowerRandom.NextDouble()*0.5f;
                 if (forced) yield return throwPresenter.PlayThrow(forcedMask, true, power);
-                else yield return throwPresenter.PlayPhysicalThrow(true, power);
+                else if (throwMode == ThrowMode.Physics) yield return throwPresenter.PlayPhysicalThrow(true, power);
+                else yield return throwPresenter.PlayScriptedThrow(YutThrow.RollMask(opponentRollRandom, flatSideChance), true, power);
                 if (throwPresenter.LastCompletedMask < 0)
-                { Fail("Opponent physical throw failed: " + throwPresenter.LastError); yield break; }
+                { Fail("Opponent throw failed: " + throwPresenter.LastError); yield break; }
                 YutThrow roll = YutThrow.FromMask(throwPresenter.LastCompletedMask);
                 if (!opponentPool.RecordRoll(roll.Steps)) { Fail("Opponent roll rejected."); yield break; }
                 latestRoll = "Opponent: " + YutThrow.Name(roll.Steps) + " (" + roll.Steps + " steps)";
@@ -489,9 +500,15 @@ public class YutTurnManager : MonoBehaviour
             yield return WaitForCamera();
             List<int> candidates = GroupRepresentatives(opponentPieces);
             if (candidates.Count == 0) { Fail("No opponent piece available."); yield break; }
-            int index = candidates[opponentDecisionRandom.Next(candidates.Count)];
-            var result = opponentPool.Results[opponentDecisionRandom.Next(opponentPool.Results.Count)];
-            bool shortcut = opponentPieces[index].HasRouteChoice;
+            var saved = new List<KeyValuePair<int,int>>();
+            foreach (var r in opponentPool.Results) saved.Add(new KeyValuePair<int,int>(r.Id, r.Steps));
+            int bonus = market == null ? 0 : market.AttackBonus(false);
+            var choice = YutOpponentBrain.Choose(Nodes(opponentPieces), Nodes(playerPieces), candidates, saved,
+                bonus, opponentRandomness, opponentDecisionRandom);
+            if (choice == null) { Fail("Opponent has no legal move."); yield break; }
+            int index = choice.PieceIndex;
+            var result = opponentPool.Find(choice.ResultId);
+            bool shortcut = choice.UseShortcut && opponentPieces[index].HasRouteChoice;
             SetState(TurnState.OpponentMoving, $"Opponent P{index + 1}: {YutThrow.Name(result.Steps)}");
             var group = StartGroupMove(opponentPieces, index, opponentPool, result.Id, shortcut);
             if (group == null) yield break;

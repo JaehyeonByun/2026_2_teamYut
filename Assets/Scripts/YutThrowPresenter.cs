@@ -2,7 +2,8 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
-// Root +Y = flat face normal, +Z = long axis. No predetermined production result.
+// Root +Y = flat face normal, +Z = long axis.
+// Two modes: PlayScriptedThrow (probability, default) and PlayPhysicalThrow (legacy physics, kept).
 public class YutThrowPresenter : MonoBehaviour
 {
     [SerializeField] private Transform[] sticks = new Transform[4];
@@ -40,6 +41,15 @@ public class YutThrowPresenter : MonoBehaviour
     [SerializeField, Range(0.5f,2f)] private float throwSpeedMultiplier = 1.5f;
     [Header("Readable throw motion")]
     [SerializeField, Range(0.25f, 1f)] private float motionSpeed = 0.5f;
+    [Header("Probability throw (result decided first, motion scripted)")]
+    [SerializeField, Min(0.2f)] private float scriptedFlightSeconds = 0.62f;
+    [SerializeField, Min(0f)] private float scriptedReleaseInterval = 0.14f;
+    [Tooltip("The last stick flies this many times slower, for suspense.")]
+    [SerializeField, Range(1f, 3f)] private float lastStickSlowdown = 1.8f;
+    [SerializeField, Min(0f)] private float scriptedArcHeight = 0.22f;
+    [SerializeField, Range(1, 5)] private int scriptedEndOverTurns = 2;
+    [SerializeField, Min(0f)] private float scriptedSettleSeconds = 0.16f;
+    [SerializeField, Min(0f)] private float scriptedHoldSeconds = 0.25f;
     public Bounds ThrowViewBounds
     {
         get
@@ -69,6 +79,7 @@ public class YutThrowPresenter : MonoBehaviour
     public string LastError { get; private set; }
     private readonly Rigidbody[] bodies = new Rigidbody[4];
     private readonly float[] radii = new float[4];
+    private readonly float[] restFlat = new float[4], restRound = new float[4]; // pivot height above board
     private readonly List<Collider> stickColliders = new List<Collider>();
     private readonly List<Collider[]> ignoredPairs = new List<Collider[]>();
     private GameObject cage;
@@ -178,7 +189,10 @@ public class YutThrowPresenter : MonoBehaviour
                 for (int corner = 0; corner < 8; corner++)
                 {
                     Vector3 p = b.center + Vector3.Scale(b.extents, new Vector3((corner&1)==0?-1:1,(corner&2)==0?-1:1,(corner&4)==0?-1:1));
-                    radii[i] = Mathf.Max(radii[i], stick.InverseTransformPoint(mesh.transform.TransformPoint(p)).magnitude);
+                    Vector3 local = stick.InverseTransformPoint(mesh.transform.TransformPoint(p));
+                    radii[i] = Mathf.Max(radii[i], local.magnitude);
+                    restFlat[i] = Mathf.Max(restFlat[i], -local.y);  // flat face up: lowest point is -Y
+                    restRound[i] = Mathf.Max(restRound[i], local.y); // flipped about Z: highest point touches board
                 }
             }
             foreach (var col in stick.GetComponentsInChildren<Collider>(true))
@@ -444,6 +458,89 @@ public class YutThrowPresenter : MonoBehaviour
     private void Abort(string reason)
     { SetBoundaryActive(false); IsPlaying=false; LastCompletedMask=-1; foreach(var rb in bodies) if(rb!=null) rb.isKinematic=true; Error(reason); }
     // Compatibility for existing deterministic route-test queues. Never called by normal gameplay.
+    // Probability throw: the result mask is decided by the caller; the sticks fly along scripted
+    // arcs and land showing exactly that mask. No rigidbody simulation, so no misses or misreads.
+    public IEnumerator PlayScriptedThrow(int mask, bool opponent, float power)
+    {
+        if (!IsReady || !isActiveAndEnabled || IsPlaying || mask < 0 || mask > 15) { LastCompletedMask = -1; yield break; }
+        power = float.IsNaN(power) || float.IsInfinity(power) ? 0.5f : Mathf.Clamp01(power);
+        ResetPresentation();
+        int ticket = generation;
+        IsPlaying = true; LastError = null;
+        Vector3 origin = ReleaseOrigin(opponent);
+        Vector3 side = Vector3.ProjectOnPlane(origin - centre, Vector3.up).normalized;
+        if (side.sqrMagnitude < 0.01f) side = -forward;
+        Vector3 lateral = Vector3.Cross(Vector3.up, side);
+        int[] zones = { 0, 1, 2, 3 };
+        for (int i = 3; i > 0; i--) { int j = Random.Range(0, i + 1); int tmp = zones[i]; zones[i] = zones[j]; zones[j] = tmp; }
+        float safeX = Mathf.Max(0f, halfWidth - radius - 0.03f), safeZ = Mathf.Max(0f, halfDepth - radius - 0.03f);
+        var from = new Vector3[4]; var to = new Vector3[4];
+        var startRot = new Quaternion[4]; var endRot = new Quaternion[4];
+        var begin = new float[4]; var length = new float[4]; var spinAxis = new Vector3[4];
+        float flight = scriptedFlightSeconds * Mathf.Lerp(1.1f, 0.9f, power);
+        float last = 0f;
+        for (int i = 0; i < 4; i++)
+        {
+            from[i] = origin + lateral * ((i % 2 == 0 ? -1f : 1f) * (radius + 0.008f)) + Vector3.up * ((i / 2) * (radius * 2f + 0.02f));
+            int zone = zones[i];
+            float x = ((zone & 1) == 0 ? -1f : 1f) * safeX * landingSpread * Random.Range(0.45f, 0.9f);
+            float z = ((zone & 2) == 0 ? -1f : 1f) * safeZ * landingSpread * Random.Range(0.45f, 0.9f);
+            bool flat = (mask & (1 << i)) != 0;
+            to[i] = centre + right * x + forward * z + Vector3.up * ((flat ? restFlat[i] : restRound[i]) + 0.002f);
+            Quaternion yaw = Quaternion.LookRotation(Quaternion.AngleAxis(Random.Range(-70f, 70f), Vector3.up) * side, Vector3.up);
+            endRot[i] = LandingRotation(mask, i, yaw);
+            startRot[i] = yaw * Quaternion.Euler(Random.Range(-40f, 40f), Random.Range(-25f, 25f), Random.Range(-30f, 30f));
+            spinAxis[i] = Vector3.right; // local X carries the ends over each other
+            begin[i] = i * scriptedReleaseInterval;
+            length[i] = flight * (i == 3 ? lastStickSlowdown : 1f) * Random.Range(0.92f, 1.08f);
+            last = Mathf.Max(last, begin[i] + length[i]);
+            bodies[i].isKinematic = true;
+            bodies[i].interpolation = RigidbodyInterpolation.None;
+        }
+        float spin = 360f * scriptedEndOverTurns;
+        float t = 0f, total = last + scriptedSettleSeconds;
+        while (t <= total)
+        {
+            if (ticket != generation || !isActiveAndEnabled) yield break;
+            for (int i = 0; i < 4; i++)
+            {
+                float local = t - begin[i];
+                if (local < 0f) continue;
+                if (!sticks[i].gameObject.activeSelf)
+                {
+                    sticks[i].SetPositionAndRotation(from[i], startRot[i]);
+                    sticks[i].gameObject.SetActive(true);
+                    YutBurnVisual.GetOrAdd(sticks[i].gameObject).SetOutline(true);
+                }
+                float u = Mathf.Clamp01(local / length[i]);
+                Vector3 pos; Quaternion rot;
+                if (u < 1f)
+                {
+                    float e = 1f - (1f - u) * (1f - u);                       // ease-out travel
+                    pos = Vector3.Lerp(from[i], to[i], e) + Vector3.up * (4f * scriptedArcHeight * (0.6f + 0.4f * power) * u * (1f - u));
+                    // Remaining end-over spin shrinks to zero exactly at landing, so the final face is exact.
+                    Quaternion settle = Quaternion.Slerp(startRot[i] * Quaternion.Inverse(endRot[i]), Quaternion.identity, e);
+                    rot = settle * endRot[i] * Quaternion.AngleAxis((1f - e) * spin, spinAxis[i]);
+                }
+                else
+                {
+                    // Small hop after impact, then rest.
+                    float s2 = Mathf.Clamp01((local - length[i]) / Mathf.Max(0.01f, scriptedSettleSeconds));
+                    pos = to[i] + Vector3.up * (radius * 0.6f * Mathf.Sin(s2 * Mathf.PI) * (1f - s2));
+                    rot = endRot[i];
+                }
+                sticks[i].SetPositionAndRotation(pos, rot);
+                bodies[i].position = pos; bodies[i].rotation = rot;
+            }
+            yield return null;
+            t += Time.deltaTime;
+        }
+        for (int i = 0; i < 4; i++) { sticks[i].SetPositionAndRotation(to[i], endRot[i]); bodies[i].position = to[i]; bodies[i].rotation = endRot[i]; }
+        if (scriptedHoldSeconds > 0f) yield return new WaitForSeconds(scriptedHoldSeconds);
+        if (ticket != generation) yield break;
+        LastCompletedMask = mask;
+        IsPlaying = false;
+    }
     public IEnumerator PlayThrow(int mask, bool opponent, float power=0.5f)
     {
         ResetPresentation();
