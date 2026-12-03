@@ -115,7 +115,7 @@ public sealed class YutMarket
                     int cost = Mathf.Max(1, settings.medicineCost);
                     bool medicine = rules.Coins >= cost && hp.PlayerHP < hp.PlayerMaxHP && random.Next(2) == 0;
                     string terms = medicine ? $"엽전 {cost}개 지불 → 체력 최대 {settings.medicineHealing} 회복. 즉시 적용." :
-                        $"엽전 {settings.riskCoins}개 획득 → 이번 라운드 양쪽 완주 피해 +{settings.riskDamage}.\n다음 플레이어 턴 시작에 종료.";
+                        $"엽전 {settings.riskCoins}개 획득 → 이번 턴 양쪽 완주 피해 +{settings.riskDamage}.\n다음 플레이어 턴 시작에 종료.";
                     if (reaction) reaction.SetThinking(true);
                     Show(settings.speaker + "의 제의", (medicine ? settings.medicineGreeting : settings.riskGreeting) +
                         "\n" + terms, new[] { "받아들인다", "거절한다" });
@@ -127,7 +127,7 @@ public sealed class YutMarket
                     else if (accepted && !medicine)
                     {
                         rules.AcceptRisk(settings.riskCoins, settings.riskDamage);
-                        report = settings.acceptedLine + $"\n엽전 +{settings.riskCoins} · 이번 라운드 양쪽 완주 피해 +{settings.riskDamage}";
+                        report = settings.acceptedLine + $"\n엽전 +{settings.riskCoins} · 이번 턴 양쪽 완주 피해 +{settings.riskDamage}";
                     }
                     if (reaction) reaction.SetThinking(false);
                     Show(settings.speaker, report, new[] { "계속" });
@@ -152,8 +152,11 @@ public sealed class YutMarket
         }
         return parts.Count == 0 ? "없음" : string.Join(", ", parts);
     }
+    YutDraftHud draftHud; bool draftLooked;
     void RefreshHud()
     {
+        if (!draftLooked) { draftHud = UnityEngine.Object.FindFirstObjectByType<YutDraftHud>(); draftLooked = true; }
+        if (draftHud) draftHud.SetCoins(rules.Coins);
         bool any = rules.Coins > 0;
         for (int i = 0; i < 6 && !any; i++) any = rules.Count(true, i) > 0 || rules.Count(false, i) > 0;
         if (!any) { if (hud) hud.SetActive(false); return; }
@@ -188,7 +191,7 @@ public sealed class YutMarket
     void Show(string title, string info, string[] choices, bool physical = false, int[] picks = null)
     {
         CloseOverlay();
-        string header = $"{title}  |  {rules.Round}라운드 · 엽전 {rules.Coins}";
+        string header = $"{title}  |  {rules.Round}턴 · 엽전 {rules.Coins}";
         if (view && view.Ready)
         {
             view.Present(header, info, choices, i => { if (selection < 0) selection = i; }, settings, physical, picks);

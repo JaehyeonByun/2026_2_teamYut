@@ -50,7 +50,7 @@ public sealed class YutMarketSettings : ScriptableObject
         var item = GetItem(index);
         int amount = Mathf.Max(0, item.amount);
         string[] effects = { $"완주 피해 +{amount}", $"받는 완주 피해 −{amount}", $"말을 잡으면 체력 {amount} 회복",
-            $"업은 말 완주 시 피해 +{amount}", $"매 라운드 첫 완주 피격 피해 −{amount}", $"매 라운드 시작 시 체력 {amount} 회복" };
+            $"업은 말 완주 시 피해 +{amount}", $"매 턴 첫 완주 피격 피해 −{amount}", $"매 턴 시작 시 체력 {amount} 회복" };
         string grade = item.unlockVisit <= 1 ? "일반" : item.unlockVisit == 2 ? "희귀" : "영웅";
         return $"[{grade}] {item.title}\n{effects[index]} · 보유 수만큼 중첩";
     }
