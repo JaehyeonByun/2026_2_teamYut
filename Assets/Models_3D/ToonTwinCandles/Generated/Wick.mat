@@ -8,7 +8,7 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Wick
-  m_Shader: {fileID: 4800000, guid: c53911c2df0e0f94cba6495da0df02b1, type: 3}
+  m_Shader: {fileID: 4800000, guid: 448e2b8b6184df54694c70ce176aa284, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
@@ -27,14 +27,46 @@ Material:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _BumpMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _EmissionMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _AmbientWeight: 0.35
+    - _BandSoftness: 0.03
+    - _BumpScale: 1
     - _Cutoff: 0.5
+    - _DetailFlatten: 0
+    - _Exposure: 1
+    - _FlattenMip: 5
+    - _LightColorInfluence: 0.35
+    - _LightScale: 1
+    - _MidLevel: 0.6
     - _MiddleLevel: 0.65
+    - _OutlineCenterBlend: 0
+    - _OutlineWidth: 0
+    - _RimStrength: 0
+    - _RimWidth: 0.25
+    - _Saturation: 0.9
     - _ShadowLevel: 0.32
+    - _SpecPower: 24
+    - _SpecStrength: 0
+    - _SpecThreshold: 0.5
+    - _Threshold1: 0.18
+    - _Threshold2: 0.55
     - _ThresholdHigh: 0.65
     - _ThresholdLow: 0.25
     m_Colors:
     - _BaseColor: {r: 0.12, g: 0.09, b: 0.075, a: 1}
+    - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
+    - _LitTint: {r: 1, g: 0.93, b: 0.82, a: 1}
+    - _OutlineColor: {r: 0.089999996, g: 0.059999965, b: 0.049999982, a: 1}
+    - _RimColor: {r: 1, g: 0.85, b: 0.65, a: 1}
+    - _ShadowTint: {r: 0.35999998, g: 0.5, b: 0.52, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

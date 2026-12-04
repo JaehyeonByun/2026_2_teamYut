@@ -259,6 +259,8 @@ public class YutSoulResultUI : MonoBehaviour
         }
         if(t.root) Destroy(t.root.gameObject);tokens.Remove(t);UpdateHeader();
     }
+    // Moves the saved-results box (used by the draft HUD so it sits under the candles and coins).
+    public void SetBankOffset(Vector2 offset) { bankOffset=offset; if(bank) bank.anchoredPosition=bankOffset; }
     public void ClearAll()
     {
         generation++;StopAllCoroutines();HideTrail();foreach(var t in tokens) if(t.root) Destroy(t.root.gameObject);tokens.Clear();UpdateHeader();

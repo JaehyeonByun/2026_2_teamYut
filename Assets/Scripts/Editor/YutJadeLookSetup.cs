@@ -18,6 +18,10 @@ public static class YutJadeLookSetup
     private const string Menu = "Tools/Yut Duel/Jade Look/";
     private const string Folder = "Assets/YutLook/Generated";
 
+    // Used by YutLook2DSetup: reapply the jade rig after changing its values.
+    public static YutJadeLookRig FindRigForTools() => FindRig();
+    public static void ApplyRig(YutJadeLookRig rig) { if (rig != null && CanEdit()) Apply(rig); }
+
     private static YutJadeLookRig FindRig()
     {
         foreach (var r in Object.FindObjectsByType<YutJadeLookRig>(FindObjectsInactive.Include, FindObjectsSortMode.None))

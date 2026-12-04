@@ -163,6 +163,7 @@ public class YutTurnManager : MonoBehaviour
         }
         if(enableMarket) market = new YutMarket(transform, marketSettings, marketView, opponentReaction);
         if(draftHud==null) draftHud=FindFirstObjectByType<YutDraftHud>();
+        if(draftHud && draftHud.moveResultBankBelow && soulUIInitialized && soulResultUI) soulResultUI.SetBankOffset(draftHud.resultBankOffset);
         RestartMatch();
     }
     private bool ValidateSetup()

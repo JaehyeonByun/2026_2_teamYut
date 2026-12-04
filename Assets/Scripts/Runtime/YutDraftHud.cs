@@ -26,6 +26,10 @@ public sealed class YutDraftHud : MonoBehaviour
     [Range(0, 4)] public int unlockedCandles = 2;
     public Sprite litSprite, unlitSprite;
     [FormerlySerializedAs("outSprite")] public Sprite lockedSprite;
+    [Header("Old saved-results box (YutSoulResultUI)")]
+    [Tooltip("Move it below the coin counter so it no longer overlaps the candles. Set by Look 2D.")]
+    public bool moveResultBankBelow = false;
+    public Vector2 resultBankOffset = new Vector2(28, -330);
     [Header("Coins (under the candles)")]
     public Text coinText;
 
