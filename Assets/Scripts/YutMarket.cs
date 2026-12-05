@@ -14,6 +14,9 @@ public sealed class YutMarket
     readonly OpponentReactionController reaction;
     readonly bool ownsSettings;
     int selection = -1;
+    // 12/6: the bottom-left text box (coins / owned items) is hidden; coins stay on the draft HUD
+    // and owned items on the table tray. Set true to bring the box back.
+    public static bool ShowItemTextHud = false;
     GameObject overlay, hud;
     Text hudText;
     Font font;
@@ -86,10 +89,9 @@ public sealed class YutMarket
                         while (Time.unscaledTime < lookUntil) yield return null;
                         int taken = rules.HasRoom(false) ? random.Next(3) : -1;
                         if (taken >= 0) { rules.Award(false, picks[taken]); if (physical) view.MarkTaken(taken); RefreshTable(); }
-                        Show(settings.speaker, taken >= 0 ? $"그럼 {settings.GetItem(picks[taken]).title}은 내가 가져갈게." : "나도 자리가 없네. 다음에 보자.",
-                            new[] { "판으로 돌아가기" });
-                        while (selection < 0) yield return null;
-                        Close();
+                        string takenLine = taken >= 0 ? $"그럼 {settings.GetItem(picks[taken]).title}은 내가 가져갈게." : "나도 자리가 없네. 다음에 보자.";
+                        Show(settings.speaker, takenLine, Array.Empty<string>());
+                        yield return ReturnToBoard(camera, takenLine);
                         goto RoundEnd;
                     }
                     Show("영혼 장터", settings.shopGreeting + "\n이번 선택은 무료야.", labels, physical, picks);
@@ -107,8 +109,11 @@ public sealed class YutMarket
                     RefreshTable();
                     if (physical && opponentTook) view.MarkTaken(theirs);
                     if (reaction) reaction.SetThinking(false);
-                    Show(settings.speaker, (opponentTook ? $"나는 {settings.GetItem(picks[theirs]).title}을 가져갈게.\n" : "내 자리는 가득 찼네. 이번엔 넘어갈게.\n") +
-                        $"내 획득: {settings.Describe(picks[mine])}" + (opponentTook ? $"\n상대 획득: {settings.Describe(picks[theirs])}" : ""), new[] { "판으로 돌아가기" });
+                    // 12/6: both picked -> say what the dokkaebi took, then back to the board after 1 second.
+                    string tookLine = opponentTook ? $"나는 {settings.GetItem(picks[theirs]).title}을 가져갈게." : "내 자리는 가득 찼네. 이번엔 넘어갈게.";
+                    Show(settings.speaker, tookLine, Array.Empty<string>());
+                    yield return ReturnToBoard(camera, tookLine);
+                    goto RoundEnd;
                 }
                 else
                 {
@@ -141,6 +146,15 @@ public sealed class YutMarket
         }
         finally { Close(); RefreshHud(); }
     }
+    // Keeps the last line on screen for at least 1 second (longer only if it is still being typed),
+    // then closes the shop and moves the camera back to the board.
+    IEnumerator ReturnToBoard(CameraDirector camera, string line)
+    {
+        float wait = Mathf.Max(1f, line.Length / Mathf.Max(1, settings.charactersPerSecond) + .3f);
+        yield return new WaitForSecondsRealtime(wait);
+        Close();
+        if (camera) camera.ShowBoard();
+    }
     // Always-visible owned items and coins (handoff deck p.6: check owned effects at turn start).
     string Inventory(bool player)
     {
@@ -159,7 +173,7 @@ public sealed class YutMarket
         if (draftHud) draftHud.SetCoins(rules.Coins);
         bool any = rules.Coins > 0;
         for (int i = 0; i < 6 && !any; i++) any = rules.Count(true, i) > 0 || rules.Count(false, i) > 0;
-        if (!any) { if (hud) hud.SetActive(false); return; }
+        if (!any || !ShowItemTextHud) { if (hud) hud.SetActive(false); return; }
         if (!hud)
         {
             if (!font) font = YutFontSettings.ResolveSource();

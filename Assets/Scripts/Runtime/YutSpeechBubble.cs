@@ -9,6 +9,8 @@ public sealed class YutSpeechBubble : MonoBehaviour
     public GameObject content;
     public Text text;
     [Min(0f)] public float defaultSeconds = 2.5f;
+    [Tooltip("12/6: world-space speech is switched off for now. Tick to show the bubble again.")]
+    public bool speechEnabled = false;
     float hideAt = -1f;
 
     void Awake() { Hide(); }
@@ -16,6 +18,7 @@ public sealed class YutSpeechBubble : MonoBehaviour
     // seconds < 0 uses defaultSeconds; 0 keeps the bubble until the next Say/Hide.
     public void Say(string line, float seconds = -1f)
     {
+        if (!speechEnabled) { Hide(); return; }
         if (!content || string.IsNullOrEmpty(line)) return;
         content.SetActive(true);
         if (text) text.text = line;

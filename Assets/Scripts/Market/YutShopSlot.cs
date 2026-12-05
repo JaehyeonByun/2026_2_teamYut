@@ -6,7 +6,14 @@ public sealed class YutShopSlot : MonoBehaviour
     public GameObject placeholder;
     public GameObject highlight;
     public Collider hitArea;
+    [Tooltip("12/6: hide the slot's base mesh (child 'DisplayBase'). The click area stays.")]
+    public bool hideBase = true;
     GameObject instance;
+    void Awake()
+    {
+        var b = transform.Find("DisplayBase");
+        if (b && b.TryGetComponent(out Renderer r)) r.enabled = !hideBase;
+    }
     public void Present(GameObject prefab)
     {
         Clear();

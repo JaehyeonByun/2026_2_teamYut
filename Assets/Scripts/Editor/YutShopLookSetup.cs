@@ -7,6 +7,9 @@ using UnityEngine;
 // CounterTop (the stall) gets the same painted wood as the table (Assets/YutLook/Shop/CounterWood.png) on
 // Yut/Toon Prop, so the lit top and the darker front edge read apart; URP Unlit if that shader is missing.
 // The renderers' previous materials are remembered as tags on the new materials, so 2 restores them.
+// 3 Use 2D Counter + Level Camera (12/6): hides the 3D CounterTop mesh (its collider stays), stands a
+//   painted counter (Counter2D.png, drawn in perspective for this camera) on the counter's back edge,
+//   and levels CM_Shop to pitch 0. 4 Revert 2D Counter + Camera puts the mesh and the old angle back.
 public static class YutShopLookSetup
 {
     const string Menu = "Tools/Yut Duel/Shop/";
@@ -16,6 +19,10 @@ public static class YutShopLookSetup
     const string CounterMat = Folder + "/YutShopCounter.mat";
     const string CounterTex = Folder + "/CounterWood.png";
     const string Tag = "YutPrevMaterial";
+    const string Counter2DTex = Folder + "/Counter2D.png";
+    const string Counter2DMat = Folder + "/YutShopCounter2D.mat";
+    const string CamTag = "YutPrevShopCamRot";
+    const string QuadName = "Counter2D";
 
     [MenuItem(Menu + "1 Apply Painted Shop")]
     public static void Apply()
@@ -122,5 +129,87 @@ public static class YutShopLookSetup
         Undo.RecordObject(r, "Revert painted shop");
         r.sharedMaterial = old;
         return 1;
+    }
+
+    [MenuItem(Menu + "3 Use 2D Counter + Level Camera")]
+    public static void Apply2D()
+    {
+        if (!CanEdit(out var backdrop, out var counter)) return;
+        if (!counter) { Debug.LogWarning("ShopStage/CounterTop not found."); return; }
+        var stage = counter.transform.parent;
+        if (stage.Find(QuadName)) { Debug.Log("2D counter is already on.", stage); return; }
+        var cam = GameObject.Find("CM_Shop");
+        if (!cam) { Debug.LogWarning("CM_Shop not found; camera angle left as is."); }
+
+        var importer = AssetImporter.GetAtPath(Counter2DTex) as TextureImporter;
+        if (!importer) { Debug.LogError("Missing " + Counter2DTex); return; }
+        if (importer.wrapMode != TextureWrapMode.Clamp || importer.maxTextureSize != 4096 || importer.npotScale != TextureImporterNPOTScale.None)
+        {
+            importer.wrapMode = TextureWrapMode.Clamp; importer.maxTextureSize = 4096;
+            importer.npotScale = TextureImporterNPOTScale.None; importer.mipmapEnabled = true; importer.SaveAndReimport();
+        }
+        var mat = GetOrCreate(Counter2DMat, Shader.Find("Universal Render Pipeline/Unlit"));
+        mat.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(Counter2DTex));
+        mat.SetColor("_BaseColor", Color.white);
+
+        // Painted for: counter top at local y 0.88, back edge at local z +0.8, camera 3.2 m from it.
+        var b = counter.bounds;                                   // world bounds of the 3D counter
+        var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        Object.DestroyImmediate(quad.GetComponent<Collider>());
+        quad.name = QuadName;
+        Undo.RegisterCreatedObjectUndo(quad, "2D counter");
+        quad.transform.SetParent(stage, false);
+        const float top = .88f, bottom = .02f, width = 5.4f;
+        quad.transform.position = new Vector3(b.center.x, stage.position.y + (top + bottom) * .5f, b.max.z - .005f);
+        quad.transform.rotation = Quaternion.identity;
+        quad.transform.localScale = new Vector3(width, top - bottom, 1f);
+        var qr = quad.GetComponent<MeshRenderer>();
+        qr.sharedMaterial = mat;
+        qr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        qr.receiveShadows = false;
+
+        Undo.RecordObject(counter, "2D counter");
+        counter.enabled = false;                                   // collider stays
+
+        if (cam)
+        {
+            var q = cam.transform.rotation;
+            Undo.RecordObject(mat, "2D counter");
+            mat.SetOverrideTag(CamTag, string.Join(",", q.x.ToString("R", System.Globalization.CultureInfo.InvariantCulture), q.y.ToString("R", System.Globalization.CultureInfo.InvariantCulture), q.z.ToString("R", System.Globalization.CultureInfo.InvariantCulture), q.w.ToString("R", System.Globalization.CultureInfo.InvariantCulture)));
+            Undo.RecordObject(cam.transform, "Level shop camera");
+            var e = cam.transform.eulerAngles;
+            cam.transform.rotation = Quaternion.Euler(0f, e.y, e.z);
+        }
+        EditorUtility.SetDirty(mat);
+        AssetDatabase.SaveAssets();
+        EditorSceneManager.MarkSceneDirty(stage.gameObject.scene);
+        Debug.Log("2D counter on, shop camera levelled to 0 deg. Save the scene. Undo with 4 Revert 2D Counter + Camera.", quad);
+    }
+
+    [MenuItem(Menu + "4 Revert 2D Counter + Camera")]
+    public static void Revert2D()
+    {
+        if (!CanEdit(out var backdrop, out var counter)) return;
+        if (!counter) { Debug.LogWarning("ShopStage/CounterTop not found."); return; }
+        var stage = counter.transform.parent;
+        var quad = stage.Find(QuadName);
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(Counter2DMat);
+        if (quad) Undo.DestroyObjectImmediate(quad.gameObject);
+        Undo.RecordObject(counter, "Revert 2D counter");
+        counter.enabled = true;
+        var cam = GameObject.Find("CM_Shop");
+        string saved = mat ? mat.GetTag(CamTag, false, "") : "";
+        var v = saved.Split(',');
+        if (cam && v.Length == 4)
+        {
+            Undo.RecordObject(cam.transform, "Restore shop camera");
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            cam.transform.rotation = new Quaternion(float.Parse(v[0], inv), float.Parse(v[1], inv), float.Parse(v[2], inv), float.Parse(v[3], inv));
+            mat.SetOverrideTag(CamTag, "");
+            EditorUtility.SetDirty(mat);
+            AssetDatabase.SaveAssets();
+        }
+        EditorSceneManager.MarkSceneDirty(stage.gameObject.scene);
+        Debug.Log("3D counter and previous shop camera angle restored. Save the scene.", counter);
     }
 }

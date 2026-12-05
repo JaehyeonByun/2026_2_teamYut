@@ -1952,7 +1952,7 @@ MeshRenderer:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 92174731}
-  m_Enabled: 1
+  m_Enabled: 0
   m_CastShadows: 1
   m_ReceiveShadows: 1
   m_DynamicOccludee: 1
@@ -9113,7 +9113,7 @@ MeshRenderer:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 479740315}
-  m_Enabled: 1
+  m_Enabled: 0
   m_CastShadows: 1
   m_ReceiveShadows: 1
   m_DynamicOccludee: 1
@@ -11185,6 +11185,7 @@ MonoBehaviour:
   placeholder: {fileID: 722138211}
   highlight: {fileID: 1720753915}
   hitArea: {fileID: 563846501}
+  hideBase: 1
 --- !u!1 &564475068
 GameObject:
   m_ObjectHideFlags: 0
@@ -23091,7 +23092,7 @@ MeshRenderer:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1134474413}
-  m_Enabled: 1
+  m_Enabled: 0
   m_CastShadows: 1
   m_ReceiveShadows: 1
   m_DynamicOccludee: 1
@@ -33157,6 +33158,9 @@ MonoBehaviour:
   pointerMask:
     serializedVersion: 2
     m_Bits: 4294967295
+  pointerTexture: {fileID: 0}
+  pointerHeight: 96
+  hideDialogueAfterTyped: 0.5
   rayDistance: 30
 --- !u!1001 &1568962868
 PrefabInstance:
@@ -39182,6 +39186,7 @@ MonoBehaviour:
   placeholder: {fileID: 728063427}
   highlight: {fileID: 529456706}
   hitArea: {fileID: 1827392426}
+  hideBase: 1
 --- !u!1 &1829393805
 GameObject:
   m_ObjectHideFlags: 0
@@ -42691,6 +42696,7 @@ MonoBehaviour:
   placeholder: {fileID: 1490612698}
   highlight: {fileID: 1843468467}
   hitArea: {fileID: 2044327485}
+  hideBase: 1
 --- !u!1 &2048643591
 GameObject:
   m_ObjectHideFlags: 0
