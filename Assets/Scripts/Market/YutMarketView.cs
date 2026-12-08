@@ -20,6 +20,13 @@ public sealed class YutMarketView : MonoBehaviour
     public Texture2D pointerTexture;
     [Tooltip("Pointer height in reference pixels (1280x720 canvas).")]
     [Min(10f)] public float pointerHeight = 96f;
+    [Tooltip("12/9: pointer size multiplier (1.5 = one and a half times the base height).")]
+    [Min(.1f)] public float pointerSize = 1.5f;
+    [Tooltip("12/9: spacing between the three goods, as a share of the spacing set in the scene (1 = unchanged).")]
+    [Range(.4f, 1.2f)] public float slotSpacing = .8f;
+    [Tooltip("12/9: how far the hand bobs up and down above the goods (reference pixels) and how fast.")]
+    [Min(0f)] public float pointerBob = 20f;
+    [Min(0f)] public float pointerBobSpeed = 4f;
     [Tooltip("12/6: while choosing goods, hide the dialogue box this many seconds after its text finishes typing.")]
     [Min(0f)] public float hideDialogueAfterTyped = .5f;
     public float rayDistance = 30f;
@@ -32,7 +39,7 @@ public sealed class YutMarketView : MonoBehaviour
     GameObject tipRoot; RectTransform tipPanel; Text tipText; Canvas tipCanvas;
     // Hand pointer above the hovered goods (12/6, art by the user). Fingertip is near the bottom-left.
     GameObject pointerRoot; RectTransform pointerRect; Canvas pointerCanvas;
-    static readonly Vector2 PointerTip = new Vector2(.37f, 0f);
+    static readonly Vector2 PointerTip = new Vector2(.39f, 0f);   // 12/9: image now has a 5 px black outline
     public bool Ready => isActiveAndEnabled && renderCamera && dialogueRoot && titleText && dialogueText && detailsText
         && slots != null && slots.Length == 3 && Array.TrueForAll(slots, s => s && s.hitArea)
         && choiceButtons != null && choiceButtons.Length >= 3 && Array.TrueForAll(choiceButtons, b => b)
@@ -81,7 +88,22 @@ public sealed class YutMarketView : MonoBehaviour
         if (dialogueRoot) dialogueRoot.SetActive(false);
         if (slots != null) foreach (var slot in slots) if (slot) slot.Clear();
     }
-    void Awake() { Close(); }
+    void Awake()
+    {
+        Close();
+        // Pull the three goods toward the middle one (scene positions stay as authored in the editor).
+        if (slots != null && slots.Length == 3 && slots[1] && !Mathf.Approximately(slotSpacing, 1f))
+        {
+            float cx = slots[1].transform.localPosition.x;
+            foreach (var s in new[] { slots[0], slots[2] })
+            {
+                if (!s || s.transform.parent != slots[1].transform.parent) continue;
+                var p = s.transform.localPosition;
+                p.x = cx + (p.x - cx) * slotSpacing;
+                s.transform.localPosition = p;
+            }
+        }
+    }
     void OnDisable() { Close(); }
     void Update()
     {
@@ -148,7 +170,7 @@ public sealed class YutMarketView : MonoBehaviour
         Vector3 screen = renderCamera.WorldToScreenPoint(top);
         if (screen.z <= 0f) { HidePointer(); return; }
         float k = pointerCanvas.scaleFactor > 0 ? pointerCanvas.scaleFactor : 1f;
-        float bob = (6f + 6f * Mathf.Sin(Time.unscaledTime * 5f)) * k;
+        float bob = pointerBob * .5f * (1f + Mathf.Sin(Time.unscaledTime * pointerBobSpeed)) * k;
         pointerRoot.SetActive(true);
         pointerRect.position = new Vector3(screen.x, screen.y + 10f * k + bob, 0f);
     }
@@ -167,7 +189,8 @@ public sealed class YutMarketView : MonoBehaviour
         go.transform.SetParent(pointerRoot.transform, false);
         pointerRect = (RectTransform)go.transform;
         pointerRect.anchorMin = pointerRect.anchorMax = Vector2.zero; pointerRect.pivot = PointerTip;
-        pointerRect.sizeDelta = new Vector2(pointerHeight * tex.width / Mathf.Max(1, tex.height), pointerHeight);
+        float ph = pointerHeight * pointerSize;
+        pointerRect.sizeDelta = new Vector2(ph * tex.width / Mathf.Max(1, tex.height), ph);
         var raw = go.GetComponent<RawImage>(); raw.texture = tex; raw.raycastTarget = false;
         pointerRoot.SetActive(false);
         return true;

@@ -6,6 +6,9 @@ using UnityEngine;
 using UnityEngine.UI;
 using Unity.Cinemachine;
 using UnityEngine.EventSystems;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 // Phase order: resolve all earned rolls, select a saved result and piece,
 // confirm movement, resolve landing, then repeat until the turn pool is empty.
@@ -230,11 +233,28 @@ public class YutTurnManager : MonoBehaviour
         bool changed=cameraDirector.TryChoosePlayerView(view);
         if(changed)RefreshUI();return changed;
     }
+    [Tooltip("12/9 test hotkey (Editor Play mode): F2 resets the match and opens the shop right away.")]
+    [SerializeField] private bool shopHotkey = true;
     private void Update()
     {
         // Refresh when a Cinemachine blend completes, without rebuilding move highlights.
         if(rollButton!=null)rollButton.interactable=CanThrowFromCurrentView;
+#if UNITY_EDITOR
+        if(shopHotkey && ShopHotkeyPressed()) PreviewFirstShop();
+#endif
     }
+#if UNITY_EDITOR
+    private static bool ShopHotkeyPressed()
+    {
+#if ENABLE_INPUT_SYSTEM
+        return Keyboard.current != null && Keyboard.current.f2Key.wasPressedThisFrame;
+#elif ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetKeyDown(KeyCode.F2);
+#else
+        return false;
+#endif
+    }
+#endif
     public bool IsPowerCharging => ready && isActiveAndEnabled && currentState==TurnState.ChargingThrow;
     public bool TryBeginPowerCharge()
     {

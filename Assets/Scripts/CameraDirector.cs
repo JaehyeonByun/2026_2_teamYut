@@ -68,6 +68,17 @@ public class CameraDirector : MonoBehaviour
         ShowDefault();
     }
 
+#if UNITY_EDITOR
+    // 12/8: outside Play mode the Game view shows the default (front) camera.
+    private void OnValidate()
+    {
+        if (Application.isPlaying || defaultCamera == null) return;
+        foreach (var c in new[] { boardCamera, throwCamera, scaleCamera, opponentCamera, shopCamera })
+            if (c != null && c != defaultCamera) c.Priority = 10;
+        defaultCamera.Priority = 20;
+    }
+#endif
+
     private void Update()
     {
         if (!enableDebugKeyboard) return;

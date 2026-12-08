@@ -27,12 +27,24 @@ Material:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _NormalMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _BlurRadius: 5
     - _Brightness: 1
     - _FadeAmount: 0
     - _FadeEnd: 0
     - _FadeStart: 0.32
+    - _HardLightAmount: 0
+    - _InkAmount: 0
+    - _InkWidth: 10
+    - _LightAmbient: 0.45
+    - _LightAmount: 0
+    - _LightScale: 1
+    - _NormalStrength: 1
     - _RimStrength: 0
     - _RimTop: 0.6
     - _RimWidth: 7
@@ -41,7 +53,9 @@ Material:
     - _WhitePoint: 1
     m_Colors:
     - _FadeColor: {r: 0.03, g: 0.089999996, b: 0.08499997, a: 1}
+    - _HardLightColor: {r: 0.35999998, g: 0.52, b: 0.62, a: 1}
     - _HighlightTint: {r: 1, g: 0.93, b: 0.82, a: 1}
+    - _InkColor: {r: 0.079999976, g: 0.059999965, b: 0.059999965, a: 1}
     - _RimColor: {r: 0.45, g: 1.1, b: 0.95, a: 1}
     - _ShadowTint: {r: 0.54999995, g: 0.78, b: 0.74, a: 1}
   m_BuildTextureStacks: []
