@@ -4,8 +4,8 @@ using System.Collections.Generic;
 // Pure rules: no cameras, coroutines, scene objects or Unity dependencies.
 public sealed class YutMarketRules
 {
-    readonly int[,] owned = new int[2, 6];
-    readonly bool[] freshWard = new bool[2];
+    public const int ItemCount = 11;   // = YutMarketSettings.ItemCount (12/10 item set)
+    readonly int[,] owned = new int[2, ItemCount];
     // Table item slots per side (user decision 2026-12-04: 4, like a Buckshot Roulette item row).
     public const int DefaultCapacity = 4;
     public int Capacity { get; set; } = DefaultCapacity;
@@ -19,22 +19,20 @@ public sealed class YutMarketRules
     public int Round { get; private set; }
     public int Visits { get; private set; }
     public int Coins { get; private set; }
-    public int RoundBonus { get; private set; }
     int lastOfferRound = -1000000;
     public int Count(bool player, int item) => owned[player ? 0 : 1, item];
     public void Reset()
     {
-        Round = Visits = Coins = RoundBonus = 0;
+        Round = Visits = Coins = 0;
         lastOfferRound = -1000000; offerMisses = 0;
         held[0].Clear(); held[1].Clear();
-        Array.Clear(owned, 0, owned.Length); Array.Clear(freshWard, 0, 2);
+        Array.Clear(owned, 0, owned.Length);
     }
     public bool BeginRound(int first, int interval, int income)
     {
-        Round++; RoundBonus = 0;
-        freshWard[0] = freshWard[1] = true;
+        Round++;
+        Coins += Math.Max(0, income);   // 12/10: coins every round, from round 1
         if (Round <= 3) return false;
-        Coins += Math.Max(0, income);
         first = Math.Max(4, first);
         bool shop = Round >= first && (Round - first) % Math.Max(1, interval) == 0;
         if (shop) Visits++;
@@ -78,20 +76,31 @@ public sealed class YutMarketRules
         }
         return 1 / expected;
     }
-    public int[] Draw(int[] unlockVisits, Random random)
+    // weights: per item (e.g. common 3, rare 1). Null = equal chances.
+    public int[] Draw(int[] unlockVisits, Random random, int[] weights = null)
     {
         var pool = new List<int>();
-        for (int i = 0; i < 6; i++) if (unlockVisits[i] <= Visits) pool.Add(i);
+        // 12/10: goods do not stack - never offer the player something they already own.
+        for (int i = 0; i < unlockVisits.Length && i < ItemCount; i++) if (unlockVisits[i] <= Visits && owned[0, i] == 0) pool.Add(i);
+        if (pool.Count < 3)
+            for (int i = 0; i < unlockVisits.Length && i < ItemCount && pool.Count < 3; i++) if (!pool.Contains(i)) pool.Add(i);
         // A malformed Inspector setup must never deadlock the turn.
         if (pool.Count < 3) throw new InvalidOperationException("Unlock at least three items for this shop visit.");
         var result = new int[3];
-        for (int i = 0; i < 3; i++) { int k = random.Next(pool.Count); result[i] = pool[k]; pool.RemoveAt(k); }
+        for (int i = 0; i < 3; i++)
+        {
+            int total = 0; foreach (int id in pool) total += W(id);
+            int pick = random.Next(Math.Max(1, total)), k = 0;
+            for (; k < pool.Count - 1; k++) { pick -= W(pool[k]); if (pick < 0) break; }
+            result[i] = pool[k]; pool.RemoveAt(k);
+        }
         return result;
+        int W(int id) => weights != null && id < weights.Length ? Math.Max(1, weights[id]) : 1;
     }
     // Returns false (and gives nothing) when that side's table slots are full.
     public bool Award(bool player, int item)
     {
-        if (!HasRoom(player)) return false;
+        if (!HasRoom(player) || owned[player ? 0 : 1, item] > 0) return false;   // 12/10: no duplicates
         owned[player ? 0 : 1, item]++; held[player ? 0 : 1].Add(item);
         return true;
     }
@@ -105,14 +114,19 @@ public sealed class YutMarketRules
         if (cost < 0 || Coins < cost) return false;
         Coins -= cost; return true;
     }
-    public void AcceptRisk(int coins, int damage) { Coins += Math.Max(0, coins); RoundBonus = Math.Max(0, damage); }
+    // 12/10 trap tile: takes up to 'amount' coins. Returns how many were taken.
+    public int Seize(int amount) { int n = Math.Min(Coins, Math.Max(0, amount)); Coins -= n; return n; }
+    // Added to a finish's damage: attacker's 'carrot' (id 3) - defender's 'feather' (id 2).
     public int FinishModifier(bool player, int members, int[] amounts)
     {
         int a = player ? 0 : 1, d = 1 - a;
-        int shield = freshWard[d] ? amounts[4] * owned[d, 4] : 0;
-        freshWard[d] = false;
-        return RoundBonus + amounts[0] * owned[a, 0] + (members >= 2 ? amounts[3] * owned[a, 3] : 0)
-            - amounts[1] * owned[d, 1] - shield;
+        return amounts[3] * owned[a, 3] - amounts[2] * owned[d, 2];
+    }
+    // Any other damage (e.g. 'mosquito pumpkin' on capture) with the same carrot / feather rule.
+    public int AdjustDamage(bool attackerIsPlayer, int baseDamage, int[] amounts)
+    {
+        int a = attackerIsPlayer ? 0 : 1, d = 1 - a;
+        return Math.Max(0, baseDamage + amounts[3] * owned[a, 3] - amounts[2] * owned[d, 2]);
     }
     public void SetCompletedRoundsForPreview(int completed) { Round = Math.Max(0, completed); }
 }

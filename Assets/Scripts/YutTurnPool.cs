@@ -25,6 +25,21 @@ public sealed class YutThrow
     }
     // Probability throw (user decision 2026-12-04): each stick shows its flat face with flatChance.
     // Real yut sticks land flat-up about 60% of the time: Do 15%, Gae 35%, Geol 35%, Yut 13%, Mo 2.6%.
+    // 12/10 item '낡은 공룡 인형': Yut and Mo come up 'boost' times as often (weights renormalised).
+    // Returns a face mask with the drawn number of flat faces, so the 3D throw shows that result.
+    public static int RollMaskBoosted(Random random, double flatChance, double boost)
+    {
+        if (boost <= 1.0001) return RollMask(random, flatChance);
+        var w = new double[6];
+        double total = 0;
+        for (int s = 1; s <= 5; s++) { w[s] = Probability(s, flatChance) * (s >= 4 ? boost : 1); total += w[s]; }
+        double pick = random.NextDouble() * total; int steps = 5;
+        for (int s = 1; s <= 5; s++) { pick -= w[s]; if (pick <= 0) { steps = s; break; } }
+        int flat = steps == 5 ? 0 : steps, mask = 0;
+        var order = new List<int> { 0, 1, 2, 3 };
+        for (int i = 0; i < flat; i++) { int k = random.Next(order.Count); mask |= 1 << order[k]; order.RemoveAt(k); }
+        return mask;
+    }
     public static int RollMask(Random random, double flatChance)
     {
         double p = Math.Max(0.0, Math.Min(1.0, flatChance));
@@ -74,24 +89,27 @@ public sealed class YutTurnPool
     private int nextId;
     public int PendingRolls { get; private set; }
     public int RollsTaken { get; private set; }
-    public bool BonusAwarded { get; private set; }
+    // 12/10 item '다 녹은 초': the throw limit can grow (2 = one throw + one bonus). Bonuses = limit - 1.
+    public int RollLimit { get; set; } = MaxRollsPerTurn;
+    public int BonusesGiven { get; private set; }
+    public bool BonusAwarded => BonusesGiven >= Math.Max(1, RollLimit - 1);
     public IReadOnlyList<YutSavedResult> Results => results.AsReadOnly();
-    public bool CanRoll => PendingRolls > 0 && RollsTaken < MaxRollsPerTurn && inFlight == null;
+    public bool CanRoll => PendingRolls > 0 && RollsTaken < RollLimit && inFlight == null;
     public bool CanMove => PendingRolls == 0 && results.Count > 0 && inFlight == null;
     public bool IsComplete => PendingRolls == 0 && results.Count == 0 && inFlight == null;
 
     public void Clear()
     {
         DiscardRemainingActions();
-        RollsTaken = 0; BonusAwarded = false;
+        RollsTaken = 0; BonusesGiven = 0;
     }
     public void DiscardRemainingActions()
     { results.Clear(); PendingRolls = 0; inFlight = null; }
     public void BeginTurn() { Clear(); PendingRolls = 1; }
     private void GrantBonusOnce()
     {
-        if (BonusAwarded || RollsTaken < 1 || RollsTaken >= MaxRollsPerTurn) return;
-        BonusAwarded = true;
+        if (BonusAwarded || RollsTaken < 1 || RollsTaken >= RollLimit) return;
+        BonusesGiven++;
         PendingRolls = 1;
     }
     public bool RecordRoll(int steps)

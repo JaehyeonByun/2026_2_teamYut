@@ -21,6 +21,7 @@ public sealed class DuelHealth : MonoBehaviour
     public int OpponentHP => rules.OpponentHP;
     public int PlayerMaxHP => rules.PlayerMax;
     public int OpponentMaxHP => rules.OpponentMax;
+    public int DamagePerPiece => rules.DamagePerPiece;   // 12/10: read by the rules talk
     public bool IsOver => rules.IsOver;
     public bool PlayerWon => rules.PlayerWon;
     public string Summary => $"HP P:{rules.PlayerHP}/{rules.PlayerMax} E:{rules.OpponentHP}/{rules.OpponentMax}";

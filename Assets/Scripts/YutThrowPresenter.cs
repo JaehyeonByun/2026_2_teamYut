@@ -7,6 +7,7 @@ using UnityEngine;
 public class YutThrowPresenter : MonoBehaviour
 {
     [SerializeField] private Transform[] sticks = new Transform[4];
+    public Transform[] Sticks => sticks;   // 12/10: the throw hands clone these to show the held yut
     [SerializeField] private BoxCollider boardBounds;
     [Tooltip("Place on the player's side. Only its horizontal direction from board centre is used.")]
     [SerializeField] private Transform playerThrowOrigin;

@@ -39,13 +39,20 @@ public sealed class YutMoveOption
 public static class YutMoveOptions
 {
     public static List<YutMoveOption> Build(int startNode,IReadOnlyList<YutSavedResult> results)
+        => Build(startNode,results,null,null);
+    // 12/10: firstSteps/secondSteps(node, resultSteps) give the squares actually walked (items can
+    // double a stacked group's move). The legs still record the RESULT's steps.
+    public static List<YutMoveOption> Build(int startNode,IReadOnlyList<YutSavedResult> results,
+        System.Func<int,int,int> firstSteps,System.Func<int,int,int> secondSteps)
     {
+        int F(int node,int s)=>firstSteps==null?s:firstSteps(node,s);
+        int S2(int node,int s)=>secondSteps==null?s:secondSteps(node,s);
         var destinations=new Dictionary<int,YutMoveOption>();
         if(results==null) return new List<YutMoveOption>();
         foreach(var first in results)
         {
             if(first==null) continue;
-            foreach(var route in YutDestinationRules.Build(startNode,first.Steps))
+            foreach(var route in YutDestinationRules.Build(startNode,F(startNode,first.Steps)))
             {
                 var leg=new YutMoveLeg(startNode,route.NodeId,route.UseShortcut,first.Id,first.Steps);
                 Add(destinations,new YutMoveOption(leg));
@@ -54,7 +61,7 @@ public static class YutMoveOptions
                 foreach(var second in results)
                 {
                     if(second==null || second.Id==first.Id) continue;
-                    foreach(var next in YutDestinationRules.Build(route.NodeId,second.Steps))
+                    foreach(var next in YutDestinationRules.Build(route.NodeId,S2(route.NodeId,second.Steps)))
                         Add(destinations,new YutMoveOption(leg,new YutMoveLeg(route.NodeId,next.NodeId,next.UseShortcut,second.Id,second.Steps)));
                 }
             }

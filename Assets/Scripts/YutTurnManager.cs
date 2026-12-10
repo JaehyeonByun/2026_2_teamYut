@@ -33,6 +33,8 @@ public class YutTurnManager : MonoBehaviour
     [SerializeField] private TMP_Text resultText;
     [Header("Soul result UI")]
     [SerializeField] private bool useSoulResultUI = true;
+    [Tooltip("12/10: show saved results on the candle tally only (the 'My results' box and its world-space popup stay off).")]
+    [SerializeField] private bool resultsOnCandles = true;
     [SerializeField] private bool hideLegacyResultText = true;
     [SerializeField] private YutSoulResultUI soulResultUI;
     private bool legacyResultWasEnabled;
@@ -63,6 +65,8 @@ public class YutTurnManager : MonoBehaviour
     [SerializeField, Min(0f)] private float scaleLeadSeconds = 0.12f;
     [SerializeField, Min(0f)] private float scaleHoldSeconds = 2.6f;
     [SerializeField, Min(0f)] private float minimumScaleImpactViewSeconds = 2.6f;
+    [Tooltip("12/10: damage from capturing a piece is shown on the scale this many times faster.")]
+    [SerializeField, Min(1f)] private float captureScaleSpeed = 1.5f;
     [SerializeField] private SoulFlameAsset.SoulFlameDuelPresenter scaleImpactPresenter;
     [Header("Timing")]
     [SerializeField, Min(0f)] private float opponentThinkSeconds = 0.8f;
@@ -121,6 +125,23 @@ public class YutTurnManager : MonoBehaviour
     [Header("Opponent AI")]
     [Tooltip("0 = always the best-scored move, 1 = fully random (old behaviour).")]
     [SerializeField, Range(0,1)] private float opponentRandomness = .25f;
+    [Header("Opening / ending direction (12/10) - untick to go back to the old flow")]
+    [Tooltip("Fade in on the opponent, rules explained in dialogue, board reset, then the turn-order throw.")]
+    [SerializeField] private bool playIntro = true;
+    [Tooltip("Off: the full rules talk plays only in the first match; a rematch gets one short line.")]
+    [SerializeField] private bool explainRulesEveryMatch = false;
+    [Tooltip("Both sides throw once before the match; the higher result goes first (ties throw again).")]
+    [SerializeField] private bool decideFirstByThrow = true;
+    [Tooltip("Shop: back away into black, cut, then push in to the shop (and the same way back).")]
+    [SerializeField] private bool shopFadeTransition = true;
+    [Tooltip("Win/lose: camera locks on the opponent, reaction + lines, then a rematch button.")]
+    [SerializeField] private bool playEnding = true;
+    [Tooltip("12/10 test: drawn hands rise from the bottom in the throw view; click the screen to throw.")]
+    [SerializeField] private bool useThrowHands = true;
+    [SerializeField, Min(0f)] private float introFadeInSeconds = 1.2f;
+    private bool rulesExplained;
+    private bool opponentFirst;
+    private int orderSteps;
 
     private IEnumerator Start()
     {
@@ -157,12 +178,28 @@ public class YutTurnManager : MonoBehaviour
             if(!powerButton.isActiveAndEnabled || !powerButton.Initialize(this,rollButton,resultText.font))
             { ready=false;Fail("Power throw needs an enabled YutPowerThrowButton on the Roll UI button.");yield break; }
         }
-        if(useSoulResultUI)
+        if(resultsOnCandles && resultText)
+        {
+            // The debug text block goes too; the candles carry the results now.
+            legacyResultWasEnabled=resultText.enabled;
+            if(hideLegacyResultText) resultText.enabled=false;
+        }
+        if(useSoulResultUI && !resultsOnCandles)
         {
             if(!soulResultUI) soulResultUI=GetComponent<YutSoulResultUI>();
             if(!soulResultUI) soulResultUI=gameObject.AddComponent<YutSoulResultUI>();
             legacyResultWasEnabled=resultText.enabled;
             soulUIInitialized=soulResultUI.isActiveAndEnabled && soulResultUI.Initialize(cameraBrain.GetComponent<Camera>(),resultText.font);
+        }
+        YutMarket.UseFadeTransition = shopFadeTransition;
+        if (useThrowHands)
+        {
+            // 12/10 test: first-person hands that rise in the throw view; clicking the screen throws.
+            var hands = GetComponent<YutThrowHands>();
+            if (!hands) hands = gameObject.AddComponent<YutThrowHands>();
+            // The hands are the throw control now: the old Roll button is switched off (kept for the code paths).
+            if (hands.Initialize(this, cameraDirector, cameraBrain.GetComponent<Camera>(), throwPresenter) && rollButton)
+                rollButton.gameObject.SetActive(false);
         }
         if(enableMarket) market = new YutMarket(transform, marketSettings, marketView, opponentReaction);
         if(draftHud==null) draftHud=FindFirstObjectByType<YutDraftHud>();
@@ -222,9 +259,11 @@ public class YutTurnManager : MonoBehaviour
 
     public bool CanInspectPlayerView => ready && isActiveAndEnabled
         && (currentState==TurnState.AwaitingRoll || currentState==TurnState.PlayerInput);
-    public bool WaitingForPlayerRoll => ready && currentState==TurnState.AwaitingRoll && playerPool.CanRoll;
+    public bool WaitingForPlayerRoll => ready && currentState==TurnState.AwaitingRoll && (playerPool.CanRoll || orderThrowPending);
     public CameraDirector PlayerCameraDirector => cameraDirector;
-    public bool CanThrowFromCurrentView => ready && isActiveAndEnabled && playerPool.CanRoll
+    // 12/10: true from the player's turn start until the opponent's turn starts (view buttons show then).
+    public bool PlayerTurnActive => ready && showingPlayerPool && currentState != TurnState.GameOver && currentState != TurnState.SetupError;
+    public bool CanThrowFromCurrentView => ready && isActiveAndEnabled && (playerPool.CanRoll || orderThrowPending)
         && (currentState==TurnState.AwaitingRoll || currentState==TurnState.ChargingThrow)
         && cameraDirector!=null && cameraDirector.IsThrowViewReady;
     public bool TryChoosePlayerView(CameraDirector.PlayerView view)
@@ -235,15 +274,28 @@ public class YutTurnManager : MonoBehaviour
     }
     [Tooltip("12/9 test hotkey (Editor Play mode): F2 resets the match and opens the shop right away.")]
     [SerializeField] private bool shopHotkey = true;
+    [Tooltip("12/10 test hotkey (Editor Play mode): F3 resets the match and opens the dokkaebi's offer right away.")]
+    [SerializeField] private bool offerHotkey = true;
     private void Update()
     {
         // Refresh when a Cinemachine blend completes, without rebuilding move highlights.
         if(rollButton!=null)rollButton.interactable=CanThrowFromCurrentView;
 #if UNITY_EDITOR
         if(shopHotkey && ShopHotkeyPressed()) PreviewFirstShop();
+        if(offerHotkey && OfferHotkeyPressed()) PreviewFirstOffer();
 #endif
     }
 #if UNITY_EDITOR
+    private static bool OfferHotkeyPressed()
+    {
+#if ENABLE_INPUT_SYSTEM
+        return Keyboard.current != null && Keyboard.current.f3Key.wasPressedThisFrame;
+#elif ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetKeyDown(KeyCode.F3);
+#else
+        return false;
+#endif
+    }
     private static bool ShopHotkeyPressed()
     {
 #if ENABLE_INPUT_SYSTEM
@@ -283,6 +335,13 @@ public class YutTurnManager : MonoBehaviour
     {
         if(!CanThrowFromCurrentView)return;
         power=float.IsNaN(power)||float.IsInfinity(power)?0.5f:Mathf.Clamp01(power);
+        if(orderThrowPending)
+        {
+            // 12/10: turn-order throw before the match; OrderThrow plays it.
+            orderThrowPending=false; orderThrowRequested=true; orderThrowPower=power;
+            SetState(TurnState.Rolling,"Turn order: rolling...");
+            return;
+        }
         SetState(TurnState.Rolling,"Rolling at "+Mathf.RoundToInt(power*100f)+"% power...");
         StartCoroutine(RollForPlayer(power));
     }
@@ -299,20 +358,23 @@ public class YutTurnManager : MonoBehaviour
             yield return throwPresenter.PlayThrow(forcedSteps == 5 ? 0 : (1 << forcedSteps) - 1, false, power);
         }
         else if (throwMode == ThrowMode.Physics) yield return throwPresenter.PlayPhysicalThrow(false, power);
-        else yield return throwPresenter.PlayScriptedThrow(YutThrow.RollMask(playerRollRandom, flatSideChance), false, power);
+        else yield return throwPresenter.PlayScriptedThrow(YutThrow.RollMaskBoosted(playerRollRandom, flatSideChance, market != null ? market.YutMoBoost(true) : 1f), false, power);
         if (throwPresenter.LastCompletedMask < 0)
         { Fail("Throw failed: " + throwPresenter.LastError); yield break; }
         YutThrow generated = YutThrow.FromMask(throwPresenter.LastCompletedMask);
         int steps = generated.Steps;
         if (!playerPool.RecordRoll(steps)) { Fail("Roll had no matching roll credit."); yield break; }
-        if (draftHud) draftHud.LightCandle(playerPool.RollsTaken - 1, steps);
+        if (draftHud) draftHud.LightCandle(playerPool.RollsTaken - 1, steps, LastResultId(playerPool));
         latestRoll = "Player: " + YutThrow.Name(steps) + " (" + steps + " steps) | Power " + Mathf.RoundToInt(power*100f) + "%";
         lastOutcome = (forced ? "[TEST] " : "") + "Player rolled " + YutThrow.Name(steps) + ".";
         if (!forced) Debug.Log($"Player face mask: {generated.FaceMask}, result: {steps}", this);
         SetState(TurnState.Rolling, lastOutcome);
         yield return PresentSoulResult(playerPool,true);
+        ApplyCursedYut(true, steps);
+        yield return ShowRuleLine();
         yield return throwPresenter.DissolvePresentation();
         cameraDirector.EndThrowFocus();
+        if (CheckDuelVictory()) yield break;
         yield return PreparePlayerPhase();
     }
     private IEnumerator PresentSoulResult(YutTurnPool pool,bool player)
@@ -328,8 +390,10 @@ public class YutTurnManager : MonoBehaviour
         float remaining=Mathf.Max(resultHoldSeconds,minimumResultViewSeconds)-(Time.time-startTime);
         if(remaining>0) yield return new WaitForSeconds(remaining);
     }
+    private static int LastResultId(YutTurnPool pool) => pool.Results.Count > 0 ? pool.Results[pool.Results.Count - 1].Id : -1;
     private void SyncSoulResultUI()
     {
+        if(draftHud && resultsOnCandles) draftHud.SyncResults((showingPlayerPool ? playerPool : opponentPool).Results);
         if(!soulUIInitialized || !soulResultUI) return;
         bool active=useSoulResultUI && soulResultUI.isActiveAndEnabled;
         if(resultText) resultText.enabled=active && hideLegacyResultText ? false : legacyResultWasEnabled;
@@ -392,7 +456,7 @@ public class YutTurnManager : MonoBehaviour
         var result=playerPool.Find(resultId);
         if(result==null) { Fail("Missing move result."); yield break; }
         int start=playerPieces[index].CurrentNodeId;
-        var path=YutRouteRules.BuildMove(start,result.Steps,shortcut);
+        var path=YutRouteRules.BuildMove(start,Walk(result.Steps,YutGroupRules.Members(Nodes(playerPieces),index).Count,StackMultiplier(true)),shortcut);
         if(path.Count==0) { Fail("No move path."); yield break; }
         yield return PlayPlayerPlan(index,new YutMoveOption(new YutMoveLeg(start,path[path.Count-1],shortcut,result.Id,result.Steps)));
     }
@@ -416,9 +480,12 @@ public class YutTurnManager : MonoBehaviour
             if(finishing) yield return FocusScaleForAction();
             int captured=ResolveLanding(playerPieces,opponentPieces,index,"Player",group);
             while (CaptureEffectsRunning()) yield return null;
+            yield return PlayCaptureDamage();
+            yield return ShowRuleLine();
             if(!playerPool.CompleteMove(captured)) { Fail("Missing pending player move."); yield break; }
             if(captured>0) lastOutcome+=playerPool.PendingRolls>0?" Roll again.":" Turn bonus already used: no extra roll.";
             if(CheckDuelVictory()) yield break;
+            if(leg.Steps==1 && market!=null && market.HasCup(true)) yield return CupAdvance(group);
             DiscardIfAllResting(playerPieces,playerPool);
             SetState(TurnState.PlayerMoving,lastOutcome+" "+Score());
             bool more=step+1<plan.Legs.Count;
@@ -440,12 +507,15 @@ public class YutTurnManager : MonoBehaviour
         if(market != null)
         {
             SetState(TurnState.Preparing, "Preparing next round...");
-            yield return market.BeginRound(duelHealth, cameraDirector, firstShopRound, shopInterval, offerChance);
+            yield return market.BeginRound(duelHealth, cameraDirector, firstShopRound, shopInterval, offerChance, NodeOccupied);
+            RefreshRuleMarkers();
         }
-        turnNumber++;
-        if(draftHud) draftHud.SetTurn(true, turnNumber);
+        if(!opponentFirst) turnNumber++;
+        playerPool.RollLimit = market != null ? market.RollLimit(true) : YutTurnPool.MaxRollsPerTurn;
+        if(draftHud) { draftHud.unlockedCandles = Mathf.Clamp(playerPool.RollLimit, 1, 4); draftHud.SetTurn(true, turnNumber); }
         duelHealth.BeginTurn(true);
         playerPool.BeginTurn();
+        ApplyTurnStartItems(true);
         yield return PreparePlayerPhase();
     }
     private IEnumerator PreparePlayerPhase()
@@ -469,9 +539,13 @@ public class YutTurnManager : MonoBehaviour
 
     private IEnumerator OpponentTurn()
     {
-        if(draftHud) draftHud.SetTurn(false, turnNumber);
+        // 12/10: when the opponent won the turn-order throw, a round starts on its turn.
+        if(opponentFirst) turnNumber++;
+        opponentPool.RollLimit = market != null ? market.RollLimit(false) : YutTurnPool.MaxRollsPerTurn;
+        if(draftHud) { draftHud.unlockedCandles = Mathf.Clamp(opponentPool.RollLimit, 1, 4); draftHud.SetTurn(false, turnNumber); }
         duelHealth.BeginTurn(false);
         opponentPool.BeginTurn();
+        ApplyTurnStartItems(false);
         showingPlayerPool = false;
         selectedIndex = -1;
         selectedResultId = -1;
@@ -501,18 +575,21 @@ public class YutTurnManager : MonoBehaviour
                 float power = 0.35f + (float)opponentPowerRandom.NextDouble()*0.5f;
                 if (forced) yield return throwPresenter.PlayThrow(forcedMask, true, power);
                 else if (throwMode == ThrowMode.Physics) yield return throwPresenter.PlayPhysicalThrow(true, power);
-                else yield return throwPresenter.PlayScriptedThrow(YutThrow.RollMask(opponentRollRandom, flatSideChance), true, power);
+                else yield return throwPresenter.PlayScriptedThrow(YutThrow.RollMaskBoosted(opponentRollRandom, flatSideChance, market != null ? market.YutMoBoost(false) : 1f), true, power);
                 if (throwPresenter.LastCompletedMask < 0)
                 { Fail("Opponent throw failed: " + throwPresenter.LastError); yield break; }
                 YutThrow roll = YutThrow.FromMask(throwPresenter.LastCompletedMask);
                 if (!opponentPool.RecordRoll(roll.Steps)) { Fail("Opponent roll rejected."); yield break; }
-                if (draftHud) draftHud.LightCandle(opponentPool.RollsTaken - 1, roll.Steps);
+                if (draftHud) draftHud.LightCandle(opponentPool.RollsTaken - 1, roll.Steps, LastResultId(opponentPool));
                 latestRoll = "Opponent: " + YutThrow.Name(roll.Steps) + " (" + roll.Steps + " steps)";
                 SetState(TurnState.OpponentThinking, "Opponent rolled " + YutThrow.Name(roll.Steps));
                 if (roll.Steps >= 4 && opponentReaction != null) opponentReaction.OnGoodRoll();
                 yield return PresentSoulResult(opponentPool,false);
+                ApplyCursedYut(false, roll.Steps);
+                yield return ShowRuleLine();
                 yield return throwPresenter.DissolvePresentation();
                 cameraDirector.EndThrowFocus();
+                if (CheckDuelVictory()) yield break;
                 // Only a Yut/Mo which actually earned the remaining throw gets this cutaway.
                 if(roll.Steps>=4 && opponentPool.CanRoll)
                 {
@@ -535,7 +612,7 @@ public class YutTurnManager : MonoBehaviour
             foreach (var r in opponentPool.Results) saved.Add(new KeyValuePair<int,int>(r.Id, r.Steps));
             int bonus = market == null ? 0 : market.AttackBonus(false);
             var choice = YutOpponentBrain.Choose(Nodes(opponentPieces), Nodes(playerPieces), candidates, saved,
-                bonus, opponentRandomness, opponentDecisionRandom);
+                bonus, opponentRandomness, opponentDecisionRandom, StackMultiplier(false));
             if (choice == null) { Fail("Opponent has no legal move."); yield break; }
             int index = choice.PieceIndex;
             var result = opponentPool.Find(choice.ResultId);
@@ -549,9 +626,12 @@ public class YutTurnManager : MonoBehaviour
             if (finishing) yield return FocusScaleForAction();
             int captured = ResolveLanding(opponentPieces, playerPieces, index, "Opponent", group);
             while (CaptureEffectsRunning()) yield return null;
+            yield return PlayCaptureDamage();
+            yield return ShowRuleLine();
             if (!opponentPool.CompleteMove(captured)) { Fail("Missing pending opponent move."); yield break; }
             if (captured > 0) lastOutcome += opponentPool.PendingRolls > 0 ? " Roll again." : " Turn bonus already used: no extra roll.";
             if (CheckDuelVictory()) yield break;
+            if (result.Steps == 1 && market != null && market.HasCup(false)) yield return CupAdvance(group);
             DiscardIfAllResting(opponentPieces, opponentPool);
             SetState(TurnState.OpponentMoving, lastOutcome + " " + Score());
             if(finishing) yield return WaitForScaleImpact();
@@ -581,8 +661,9 @@ public class YutTurnManager : MonoBehaviour
         YutSavedResult consumed;
         if (!pool.TryUse(resultId, out consumed)) { Fail("Result already used."); return null; }
         lastUsedResult = (team == playerPieces ? "Player: " : "Opponent: ") + YutThrow.Name(consumed.Steps);
+        int walk = Walk(consumed.Steps, group.Count, StackMultiplier(team == playerPieces));
         foreach (var piece in group)
-            if (!piece.TryMoveBySteps(consumed.Steps, shortcut))
+            if (!piece.TryMoveBySteps(walk, shortcut))
             { Fail("Unexpected group move failure."); return null; }
         return group;
     }
@@ -597,9 +678,10 @@ public class YutTurnManager : MonoBehaviour
             foreach (var piece in movingGroup) members.Add(System.Array.IndexOf(allies, piece));
             bool player = allies == playerPieces;
             int damage = duelHealth.ResolveFinish(player, members, market == null ? 0 : market.FinishModifier(player, members.Count));
+            int bell = market == null ? 0 : market.FinishHeal(player, duelHealth);   // 12/10 silver bell
             foreach (var piece in movingGroup) piece.ResetPiece();
             RefreshStacks();
-            lastOutcome = $"{actor} finished {movingGroup.Count} piece(s): {damage} damage. Rest until next own turn.";
+            lastOutcome = $"{actor} finished {movingGroup.Count} piece(s): {damage} damage. Rest until next own turn." + (bell > 0 ? $" Bell heals {bell}." : "");
             if (opponentReaction != null && !duelHealth.IsOver)
             {
                 if (player) opponentReaction.OnPiecesLost();
@@ -617,14 +699,17 @@ public class YutTurnManager : MonoBehaviour
             actor + " arrived at " + allies[selected].CurrentNodeName + $" (group {size}).";
         if (captured.Count > 0)
         {
-            market?.Captured(allies == playerPieces, duelHealth);
             lastOutcome += $" Captured {captured.Count}!";
+            // 12/10: capture damage (mosquito pumpkin item, capture rule) is applied on the scale shot
+            // after the move (PlayCaptureDamage), so the hit can be seen.
+            captureDamagePending = allies == playerPieces ? 1 : 2;
             if (opponentReaction != null)
             {
                 if (allies == playerPieces) opponentReaction.OnPiecesLost();
                 else opponentReaction.OnCapture();
             }
         }
+        if (market != null && destination == market.TrapNode && !duelHealth.IsOver) TriggerTrap(allies, movingGroup);
         Debug.Log(lastOutcome, this);
         return captured.Count;
     }
@@ -641,9 +726,9 @@ public class YutTurnManager : MonoBehaviour
         playerPool.DiscardRemainingActions(); opponentPool.DiscardRemainingActions();
         selectedIndex = selectedResultId = -1;
         SetState(TurnState.GameOver, (playerWon ? "You win! " : "Opponent wins! ") + Score() + " Press Reset.");
-        if (opponentReaction != null) opponentReaction.ShowMatchResult(!playerWon);
+        if (opponentReaction != null && !playEnding) opponentReaction.ShowMatchResult(!playerWon);
         cameraDirector.BeginScaleFocus();
-        StartCoroutine(PresentDuelResult());
+        StartCoroutine(playEnding ? EndingSequence(playerWon) : PresentDuelResult());
         return true;
     }
     private IEnumerator PresentDuelResult()
@@ -659,8 +744,233 @@ public class YutTurnManager : MonoBehaviour
     }
     private bool PieceAvailable(YutPieceMovement[] team, int index)
     {
-        return index >= 0 && index < team.Length && team[index] != null && !team[index].IsFinished
-            && duelHealth != null && duelHealth.CanUse(team == playerPieces, index);
+        if (!(index >= 0 && index < team.Length && team[index] != null && !team[index].IsFinished
+            && duelHealth != null && duelHealth.CanUse(team == playerPieces, index))) return false;
+        // 12/10 lost-property tag: a sealed piece (and any stack it is in) cannot move this turn.
+        var seals = sealedPieces[team == playerPieces ? 0 : 1];
+        if (seals.Count == 0) return true;
+        if (seals.Contains(index)) return false;
+        int node = team[index].CurrentNodeId;
+        if (YutGroupRules.IsOnBoard(node))
+            foreach (int s in seals) if (team[s] && team[s].CurrentNodeId == node) return false;
+        return true;
+    }
+
+    // ================= 12/10 item effects =================
+    private readonly HashSet<int>[] sealedPieces = { new HashSet<int>(), new HashSet<int>() };
+    private readonly System.Random itemRandom = new System.Random(System.Guid.NewGuid().GetHashCode());
+    private readonly List<GameObject> sealMarkers = new List<GameObject>();
+    private int StackMultiplier(bool player) => market != null ? market.StackMultiplier(player) : 1;
+    private static int Walk(int steps, int members, int multiplier) => Mathf.Clamp(members >= 2 ? steps * Mathf.Max(1, multiplier) : steps, 1, 10);
+    private void ApplyTurnStartItems(bool player)
+    {
+        ClearSeals();
+        if (market == null) return;
+        var notes = new List<string>();
+        ApplyTrapSeals(player, notes);
+        int healed = market.TurnStartHeal(player, duelHealth);              // canned food
+        if (healed > 0) notes.Add($"Canned food heals {healed}.");
+        var team = player ? playerPieces : opponentPieces;
+        int count = market.SealCount(player);                               // lost-property tag (other side's)
+        if (count > 0)
+        {
+            var pool = new List<int>();
+            for (int i = 0; i < team.Length; i++)
+                if (team[i] && !team[i].IsFinished && duelHealth.CanUse(player, i)) pool.Add(i);
+            // Never seal every movable piece: something must still be able to move this turn.
+            for (int k = 0; k < count && pool.Count > 1 && GroupRepresentatives(team).Count > 0; k++)
+            {
+                int pick = pool[itemRandom.Next(pool.Count)];
+                pool.Remove(pick);
+                sealedPieces[player ? 0 : 1].Add(pick);
+                if (GroupRepresentatives(team).Count == 0) { sealedPieces[player ? 0 : 1].Remove(pick); break; }
+                sealMarkers.Add(SealMarker(team[pick]));
+                notes.Add($"{(player ? "P" : "E")}{pick + 1} sealed.");
+            }
+        }
+        if (notes.Count > 0) { lastOutcome = string.Join(" ", notes); Debug.Log("Items: " + lastOutcome, this); }
+    }
+    private void ClearSeals()
+    {
+        sealedPieces[0].Clear(); sealedPieces[1].Clear();
+        foreach (var m in sealMarkers) if (m) Destroy(m);
+        sealMarkers.Clear();
+    }
+    // Small floating "봉인" tag above a sealed piece (follows it).
+    private GameObject SealMarker(YutPieceMovement piece)
+    {
+        var go = new GameObject("SealMarker (runtime)");
+        go.transform.SetParent(piece.transform, false);
+        var r = piece.GetComponentInChildren<Renderer>();
+        float top = r ? r.bounds.max.y - piece.transform.position.y : .08f;
+        go.transform.position = piece.transform.position + Vector3.up * (top + .05f);
+        var ls = piece.transform.lossyScale;
+        go.transform.localScale = new Vector3(1f / Mathf.Max(1e-3f, Mathf.Abs(ls.x)), 1f / Mathf.Max(1e-3f, Mathf.Abs(ls.y)), 1f / Mathf.Max(1e-3f, Mathf.Abs(ls.z)));
+        var text = go.AddComponent<TextMesh>();
+        var font = YutFontSettings.ResolveSource();
+        if (font) { text.font = font; go.GetComponent<MeshRenderer>().sharedMaterial = font.material; }
+        text.text = "봉인"; text.anchor = TextAnchor.LowerCenter; text.alignment = TextAlignment.Center;
+        text.fontSize = 64; text.characterSize = .012f; text.color = new Color(.85f, .2f, .18f);
+        go.AddComponent<YutBillboard>();
+        return go;
+    }
+    // ================= 12/10 rule-change offers =================
+    private readonly HashSet<int>[] pendingSeals = { new HashSet<int>(), new HashSet<int>() };
+    private string ruleLine;
+    private int captureDamagePending;   // 0 none, 1 the player captured, 2 the opponent captured
+    // Capture damage: camera to the scale (everything 1.5x faster), apply the hit, watch it, back.
+    private IEnumerator PlayCaptureDamage()
+    {
+        if (captureDamagePending == 0) yield break;
+        bool capturer = captureDamagePending == 1;
+        captureDamagePending = 0;
+        if (market == null || duelHealth.IsOver) yield break;
+        int ruleDamage = market.CaptureRuleDamage;
+        if (market.Count(capturer, 9) <= 0 && ruleDamage <= 0) { market.Captured(capturer, duelHealth); yield break; }
+        bool scaleShot = cameraDirector != null && cameraDirector.HasScaleCamera;
+        float previousScale = Time.timeScale;
+        if (scaleShot) { Time.timeScale = previousScale * Mathf.Max(1f, captureScaleSpeed); yield return FocusScaleForAction(); }
+        market.Captured(capturer, duelHealth);                               // mosquito pumpkin
+        if (ruleDamage > 0 && !duelHealth.IsOver)
+        {
+            duelHealth.ApplyDemoDamage(!capturer, ruleDamage);               // capture rule
+            AddRuleLine($"{(capturer ? "도깨비" : "내")} 말이 잡혀 체력 −{ruleDamage}");
+        }
+        if (scaleShot)
+        {
+            yield return WaitForScaleImpact();
+            Time.timeScale = previousScale;
+            if (!duelHealth.IsOver) { cameraDirector.EndScaleFocus(); yield return WaitForCamera(); }
+        }
+    }
+    private GameObject trapMarker, closedMarker;
+    private int trapMarkerNode = -1, closedMarkerNode = -1;
+    private bool NodeOccupied(int node)
+    {
+        foreach (var p in playerPieces) if (p && p.CurrentNodeId == node) return true;
+        foreach (var p in opponentPieces) if (p && p.CurrentNodeId == node) return true;
+        return false;
+    }
+    private void AddRuleLine(string line) { ruleLine = string.IsNullOrEmpty(ruleLine) ? line : ruleLine + "\n" + line; lastOutcome += " " + line; }
+    // Rule notices use the story dialogue (bottom gradient, white text) and continue by themselves.
+    private IEnumerator ShowRuleLine()
+    {
+        if (string.IsNullOrEmpty(ruleLine)) yield break;
+        string line = ruleLine; ruleLine = null;
+        yield return YutStageDialogue.Say(line, 1.4f, true);
+        YutStageDialogue.Hide();
+    }
+    private void ApplyCursedYut(bool player, int steps)
+    {
+        int damage = market != null ? market.CursedYutDamage(steps) : 0;
+        if (damage <= 0 || duelHealth.IsOver) return;
+        duelHealth.ApplyDemoDamage(player, damage);
+        string name = YutMarket.YutName(steps);
+        AddRuleLine($"'{name}'{YutMarket.SubjectParticle(name)} 나왔습니다. {(player ? "내" : "도깨비")} 체력 −{damage}");
+    }
+    private void TriggerTrap(YutPieceMovement[] allies, List<YutPieceMovement> group)
+    {
+        bool player = allies == playerPieces;
+        string who = player ? "내 말이 함정칸에 걸렸습니다." : "도깨비 말이 함정칸에 걸렸습니다.";
+        switch (market.TrapType)
+        {
+            case 0:
+                duelHealth.ApplyDemoDamage(player, market.TrapDamage);
+                AddRuleLine($"{who} 체력 −{market.TrapDamage}");
+                break;
+            case 1:
+                foreach (var piece in group) { int i = System.Array.IndexOf(allies, piece); if (i >= 0) pendingSeals[player ? 0 : 1].Add(i); }
+                AddRuleLine($"{who} 다음 차례에 움직일 수 없습니다.");
+                break;
+            default:
+                if (player) AddRuleLine($"{who} 엽전 {market.SeizeCoins()}개 압수");
+                else AddRuleLine($"{who} 하지만 빼앗을 엽전이 없습니다.");
+                break;
+        }
+    }
+    // Trap (type 1): the caught pieces sit out this side's next turn. Never seals every movable piece.
+    private void ApplyTrapSeals(bool player, List<string> notes)
+    {
+        var pending = pendingSeals[player ? 0 : 1];
+        if (pending.Count == 0) return;
+        var team = player ? playerPieces : opponentPieces;
+        var seals = sealedPieces[player ? 0 : 1];
+        foreach (int i in pending)
+        {
+            if (i < 0 || i >= team.Length || !team[i] || team[i].IsFinished || !YutGroupRules.IsOnBoard(team[i].CurrentNodeId)) continue;
+            seals.Add(i);
+            if (GroupRepresentatives(team).Count == 0) { seals.Remove(i); break; }
+            sealMarkers.Add(SealMarker(team[i]));
+            notes.Add($"{(player ? "P" : "E")}{i + 1} trapped.");
+        }
+        pending.Clear();
+    }
+    private void RefreshRuleMarkers()
+    {
+        int trap = market != null ? market.TrapNode : -1, closed = YutRouteRules.ClosedNode;
+        if (trap != trapMarkerNode || (trap >= 0 && !trapMarker))
+        { if (trapMarker) Destroy(trapMarker); trapMarker = trap >= 0 ? NodeMarker(trap, "함정", new Color(.9f, .25f, .15f)) : null; trapMarkerNode = trap; }
+        if (closed != closedMarkerNode || (closed >= 0 && !closedMarker))
+        { if (closedMarker) Destroy(closedMarker); closedMarker = closed >= 0 ? NodeMarker(closed, "폐쇄", new Color(.55f, .55f, .6f)) : null; closedMarkerNode = closed; }
+    }
+    // Floating label over a board node (same look as the "봉인" tag).
+    private GameObject NodeMarker(int node, string label, Color color)
+    {
+        var piece = playerPieces != null && playerPieces.Length > 0 ? playerPieces[0] : null;
+        if (!piece || !piece.IsReady) return null;
+        var go = new GameObject($"RuleMarker {label} (runtime)");
+        go.transform.position = piece.BoardPosition(node) + Vector3.up * .04f;
+        var text = go.AddComponent<TextMesh>();
+        var font = YutFontSettings.ResolveSource();
+        if (font) { text.font = font; go.GetComponent<MeshRenderer>().sharedMaterial = font.material; }
+        text.text = label; text.anchor = TextAnchor.LowerCenter; text.alignment = TextAlignment.Center;
+        text.fontSize = 64; text.characterSize = .012f; text.color = color;
+        go.AddComponent<YutBillboard>();
+        return go;
+    }
+    // Bronze cup: after a move with Do, every other piece on the board steps forward one square.
+    // It never finishes a piece and never lands on an enemy (those pieces stay put).
+    private IEnumerator CupAdvance(List<YutPieceMovement> moved)
+    {
+        var movers = new List<YutPieceMovement>();
+        foreach (var team in new[] { playerPieces, opponentPieces })
+        {
+            var enemies = team == playerPieces ? opponentPieces : playerPieces;
+            foreach (var piece in team)
+            {
+                if (!piece || moved.Contains(piece) || piece.IsFinished || piece.IsMoving) continue;
+                int node = piece.CurrentNodeId;
+                if (!YutGroupRules.IsOnBoard(node)) continue;
+                var path = YutRouteRules.BuildMove(node, 1, false);
+                if (path.Count == 0) continue;
+                int dest = path[path.Count - 1];
+                if (dest == YutRouteRules.Finished) continue;
+                bool blocked = false;
+                foreach (var e in enemies) if (e && e.CurrentNodeId == dest) blocked = true;
+                if (!blocked) movers.Add(piece);
+            }
+        }
+        if (movers.Count == 0) yield break;
+        foreach (var piece in movers) piece.TryMoveBySteps(1, false);
+        while (CaptureEffectsRunning()) yield return null;
+        RefreshStacks();
+        lastOutcome += $" Bronze cup: {movers.Count} piece(s) step forward.";
+        RefreshUI();
+    }
+    // Player destinations with the stacked-move multiplier (same rule as StartGroupMove).
+    private List<YutMoveOption> PlayerOptions(int pieceIndex, int startNode)
+    {
+        int mult = StackMultiplier(true);
+        int m1 = YutGroupRules.Members(Nodes(playerPieces), pieceIndex).Count;
+        if (mult <= 1) return YutMoveOptions.Build(startNode, playerPool.Results);
+        return YutMoveOptions.Build(startNode, playerPool.Results,
+            (node, s) => Walk(s, m1, mult),
+            (node, s) =>
+            {
+                int extra = 0;
+                if (YutGroupRules.IsOnBoard(node)) foreach (var p in playerPieces) if (p && p.CurrentNodeId == node) extra++;
+                return Walk(s, m1 + extra, mult);
+            });
     }
     private IEnumerator FocusScaleForAction()
     {
@@ -686,6 +996,227 @@ public class YutTurnManager : MonoBehaviour
     // Preserve an existing UI binding while cards are excluded from the demo.
     public void UseHealingCard()
     { Debug.Log("Cards are disabled in the two-roll demo.", this); }
+    // ================= 12/10: opening, turn-order throw, ending =================
+    private static string KoreanName(int steps)
+    {
+        switch (steps) { case 1: return "도"; case 2: return "개"; case 3: return "걸"; case 4: return "윷"; case 5: return "모"; default: return "빽도"; }
+    }
+    private IEnumerator OpeningSequence()
+    {
+        SetState(TurnState.Preparing, "Opening...");
+        YutScreenFader.Set(1f);
+        YutUiVisibility.SetHidden(true);   // 12/10: HUD stays hidden until play starts
+        if (draftHud) draftHud.ResetCandles();
+        yield return cameraDirector.CutWhileBlack(cameraDirector.ShowDefault);
+        yield return YutScreenFader.Fade(0f, introFadeInSeconds);
+        StartCoroutine(CharacterHop(1, .02f));
+        if (!rulesExplained || explainRulesEveryMatch)
+        {
+            int hp = duelHealth.PlayerMaxHP, dmg = duelHealth.DamagePerPiece;
+            // (camera, line). Esc skips the rest and goes to the board reset.
+            var lines = new List<KeyValuePair<System.Action, string>>();
+            void Add(System.Action cam, string text) => lines.Add(new KeyValuePair<System.Action, string>(cam, text));
+            Add(cameraDirector.ShowDefault, "어서 와. 오늘 밤은 영혼을 걸고 윷 한 판 두자. 규칙부터 알려 줄게.");
+            Add(cameraDirector.ShowThrow, "윷가락 네 개를 던져서 평평한 면이 몇 개 위로 오느냐로 결과가 정해져.");
+            Add(cameraDirector.ShowThrow, "하나면 도, 둘이면 개, 셋이면 걸, 넷이면 윷. 하나도 없으면 모야. 도는 한 칸, 개 두 칸, 걸 세 칸, 윷 네 칸, 모는 다섯 칸.");
+            Add(cameraDirector.ShowThrow, "윷이나 모가 나오면 한 번 더 던져. 단, 한 차례에 던질 수 있는 건 많아야 두 번이야.");
+            Add(cameraDirector.ShowThrow, "던진 결과는 촛불에 하나씩 켜져. 다 던진 다음, 원하는 순서대로 골라 쓰면 돼. 쓴 결과는 촛불이 꺼지고.");
+            Add(cameraDirector.ShowBoard, "말은 각자 네 개. 모두 판 밖에서 출발해서 한 바퀴 돌아 나가는 게 목표야.");
+            Add(cameraDirector.ShowBoard, useDestinationClicks
+                ? "네 말을 누르면 갈 수 있는 자리가 빛나. 그 자리를 누르면 옮겨져. 같은 말을 다시 누르면 취소."
+                : "쓸 결과와 말을 고른 다음 옮기면 돼.");
+            Add(cameraDirector.ShowBoard, "모서리나 한가운데에 선 말은 지름길로 갈 수 있어. 길이 갈리면 갈 수 있는 자리가 둘 다 보일 거야.");
+            Add(cameraDirector.ShowBoard, "내 말이 있는 칸에 또 내 말이 들어가면 업혀서 같이 움직여. 한 번에 멀리 가지만, 잡히면 같이 잡혀.");
+            Add(cameraDirector.ShowBoard, "상대 말이 있는 칸에 들어가면 그 말을 잡아서 처음 자리로 돌려보내. 이번 차례에 아직 보너스를 안 썼다면 한 번 더 던질 수 있어.");
+            Add(cameraDirector.BeginScaleFocus, $"말이 판을 다 돌아 나가면 나간 말 하나당 상대 영혼이 {dmg}씩 깎여. 업혀서 같이 나가면 그만큼 더 크게 깎이지.");
+            Add(cameraDirector.BeginScaleFocus, $"다 돈 말은 처음 자리로 돌아와서 다음 내 차례까지 쉬어. 영혼은 각자 {hp}. 저울이 먼저 바닥나는 쪽이 지는 거야.");
+            if (market != null)
+                Add(cameraDirector.ShowDefault, "판이 몇 번 돌면 장터가 열려. 물건 하나를 공짜로 고를 수 있고, 내가 거래를 걸 때도 있어. 엽전은 아껴 둬.");
+            foreach (var line in lines)
+            {
+                cameraDirector.EndScaleFocus();
+                line.Key();
+                yield return YutStageDialogue.Say(line.Value, 0f, true);
+                if (YutStageDialogue.Skipped) break;
+            }
+            cameraDirector.EndScaleFocus();
+            rulesExplained = true;
+        }
+        else yield return YutStageDialogue.Say("한 판 더? 좋아. 이번엔 안 봐줘.", 1.6f);
+
+        // Board reset (pieces were already put back by RestartMatch; this shows it).
+        cameraDirector.ShowBoard();
+        yield return YutStageDialogue.Say("판은 새로 깔았어. 말도 모두 제자리야.", 1.4f);
+
+        if (decideFirstByThrow)
+        {
+            yield return DecideFirstPlayer();
+            if (currentState == TurnState.SetupError) yield break;
+        }
+        YutStageDialogue.Hide();
+        cameraDirector.EndThrowFocus();
+        YutUiVisibility.SetHidden(false);
+        if (opponentFirst) yield return OpponentTurn();
+        else yield return BeginPlayerTurn();
+    }
+    private IEnumerator DecideFirstPlayer()
+    {
+        bool tie = false;
+        int mine, theirs;
+        while (true)
+        {
+            cameraDirector.EndThrowFocus();
+            cameraDirector.ShowDefault();
+            yield return YutStageDialogue.Say(tie ? "비겼네. 다시 던지자." :
+                "이제 순서를 정하자. 한 번씩 던져서 더 높게 나온 쪽이 먼저 해.");
+            yield return OrderThrow(false);
+            if (currentState == TurnState.SetupError) yield break;
+            mine = orderSteps;
+            yield return OrderThrow(true);
+            if (currentState == TurnState.SetupError) yield break;
+            theirs = orderSteps;
+            tie = mine == theirs;
+            if (!tie) break;
+        }
+        opponentFirst = theirs > mine;
+        cameraDirector.EndThrowFocus();
+        cameraDirector.BeginOpponentReactionFocus();
+        yield return WaitForCamera();
+        if (opponentFirst)
+        {
+            if (opponentReaction) opponentReaction.OnGoodRoll();
+            StartCoroutine(CharacterHop(1, .025f));
+            yield return YutStageDialogue.Say("내가 먼저네. 그럼 시작한다.", 1.4f);
+        }
+        else yield return YutStageDialogue.Say("쳇, 네가 먼저야. 던져 봐.", 1.4f);
+        cameraDirector.EndThrowFocus();
+    }
+    // The player's turn-order throw waits for the real Roll button (see BeginPlayerRoll).
+    private bool orderThrowPending, orderThrowRequested;
+    private float orderThrowPower = .5f;
+    private IEnumerator OrderThrow(bool opponent)
+    {
+        cameraDirector.PrepareThrowView(throwPresenter.ThrowViewBounds, throwPresenter.PlayerSide);
+        cameraDirector.BeginThrowFocus();
+        yield return WaitForCamera();
+        float power;
+        if (opponent)
+        {
+            SetState(TurnState.Preparing, "Turn order: opponent throws");
+            yield return YutStageDialogue.Say("내 차례.", .8f);
+            yield return YutStageDialogue.Lower();
+            yield return new WaitForSeconds(throwLeadSeconds);
+            power = .35f + (float)opponentPowerRandom.NextDouble() * .5f;
+        }
+        else
+        {
+            SetState(TurnState.Preparing, "Turn order: your throw");
+            yield return YutStageDialogue.Say("자, 네가 먼저 던져 봐.", .9f);
+            // 12/10: the line slides away before the throw; only the Roll button shows.
+            yield return YutStageDialogue.Lower();
+            orderThrowRequested = false;
+            orderThrowPending = true;
+            showingPlayerPool = true;   // 12/10: the throw hands show on the player's side (also in a rematch)
+            YutUiVisibility.ShowAlone(rollButton, true);
+            SetState(TurnState.AwaitingRoll, "Turn order: press Roll.");
+            while (!orderThrowRequested) yield return null;
+            orderThrowPending = false;
+            YutUiVisibility.ShowAlone(rollButton, false);
+            power = orderThrowPower;
+        }
+        if (throwMode == ThrowMode.Physics) yield return throwPresenter.PlayPhysicalThrow(opponent, power);
+        else yield return throwPresenter.PlayScriptedThrow(YutThrow.RollMask(opponent ? opponentRollRandom : playerRollRandom, flatSideChance), opponent, power);
+        if (throwPresenter.LastCompletedMask < 0) { Fail("Turn-order throw failed: " + throwPresenter.LastError); yield break; }
+        orderSteps = YutThrow.FromMask(throwPresenter.LastCompletedMask).Steps;
+        string name = KoreanName(orderSteps);
+        yield return YutStageDialogue.Say(opponent ? $"나는 {name}." : $"너는 {name}.", 1.2f);
+        yield return YutStageDialogue.Lower();
+        yield return throwPresenter.DissolvePresentation();
+        cameraDirector.EndThrowFocus();
+    }
+    private IEnumerator EndingSequence(bool playerWon)
+    {
+        // Let the last hit on the scale play out first (same shot as before).
+        yield return WaitForCamera();
+        yield return WaitForScaleImpact();
+        if (currentState == TurnState.GameOver && duelHealth.IsOver) duelHealth.PublishResult();
+        cameraDirector.EndScaleFocus();
+        cameraDirector.EndThrowFocus();
+        // Locked on the opponent until the rematch (throw focus blocks other camera requests).
+        cameraDirector.BeginOpponentReactionFocus();
+        yield return WaitForCamera();
+        YutUiVisibility.SetHidden(true);
+        if (opponentReaction) opponentReaction.ShowMatchResult(!playerWon);
+        StartCoroutine(playerWon ? CharacterSlump() : CharacterHop(2, .035f));
+        if (playerWon)
+        {
+            yield return YutStageDialogue.Say("…말도 안 돼. 저울이 내 쪽으로 기울다니.");
+            yield return YutStageDialogue.Say("약속은 약속이지. 네 영혼은 돌려줄게. 이번만이야.", 0f, false, "한 판 더");
+        }
+        else
+        {
+            yield return YutStageDialogue.Say("후후, 저울은 거짓말을 안 하지.");
+            yield return YutStageDialogue.Say("네 영혼은 내가 잘 맡아 둘게. 억울하면… 한 판 더 할래?", 0f, false, "한 판 더");
+        }
+        YutStageDialogue.Hide();
+        yield return YutScreenFader.Fade(1f, .8f);
+        cameraDirector.EndThrowFocus();
+        RestartMatch();
+    }
+    // Simple code motion on the opponent sprite until real animation exists.
+    private Transform motionTarget;
+    private Vector3 motionBase;
+    private Transform CharacterTransform => opponentReaction == null ? null
+        : opponentReaction.CharacterRenderer != null ? opponentReaction.CharacterRenderer.transform : opponentReaction.transform;
+    private float CharacterHeight => opponentReaction != null && opponentReaction.CharacterRenderer != null
+        ? Mathf.Max(.1f, opponentReaction.CharacterRenderer.bounds.size.y) : 2f;
+    private bool BeginCharacterMotion()
+    {
+        var t = CharacterTransform;
+        if (t == null) return false;
+        if (motionTarget != t) { RestoreCharacterMotion(); motionTarget = t; motionBase = t.position; }
+        else t.position = motionBase;
+        return true;
+    }
+    private void RestoreCharacterMotion()
+    {
+        if (motionTarget != null) motionTarget.position = motionBase;
+        motionTarget = null;
+    }
+    private IEnumerator CharacterHop(int hops, float heightShare)
+    {
+        if (!BeginCharacterMotion()) yield break;
+        float h = CharacterHeight * heightShare;
+        for (int i = 0; i < hops; i++)
+            for (float t = 0f; t < .3f; t += Time.deltaTime)
+            {
+                if (motionTarget == null) yield break;
+                motionTarget.position = motionBase + Vector3.up * (Mathf.Sin(Mathf.PI * t / .3f) * h);
+                yield return null;
+            }
+        if (motionTarget != null) motionTarget.position = motionBase;
+    }
+    private IEnumerator CharacterSlump()
+    {
+        if (!BeginCharacterMotion()) yield break;
+        float sink = CharacterHeight * .03f, shake = CharacterHeight * .012f;
+        Vector3 right = cameraBrain != null ? cameraBrain.transform.right : Vector3.right;
+        for (float t = 0f; t < .6f; t += Time.deltaTime)
+        {
+            if (motionTarget == null) yield break;
+            motionTarget.position = motionBase + Vector3.down * (sink * Mathf.SmoothStep(0f, 1f, t / .6f));
+            yield return null;
+        }
+        // Slow head shake while slumped; stays down until the rematch resets it.
+        for (float t = 0f; t < 1.2f; t += Time.deltaTime)
+        {
+            if (motionTarget == null) yield break;
+            motionTarget.position = motionBase + Vector3.down * sink + right * (Mathf.Sin(t * 12f) * shake * (1f - t / 1.2f));
+            yield return null;
+        }
+        if (motionTarget != null) motionTarget.position = motionBase + Vector3.down * sink;
+    }
+
     private IEnumerator WaitForCamera()
     {
         yield return null;
@@ -739,13 +1270,33 @@ public class YutTurnManager : MonoBehaviour
         StopAllCoroutines();
         demoBusy=false;
         turnNumber=0;
+        opponentFirst=false;
         skipOpponentForRouteTests = false;
+        float black = YutScreenFader.Alpha;
         ResetAllPieces();
+        if (playIntro) { StartCoroutine(OpeningSequence()); return; }
+        // Coming back from the ending's fade-out without an intro: clear the black.
+        if (black > 0f) { YutScreenFader.Set(black); StartCoroutine(YutScreenFader.Fade(0f, introFadeInSeconds)); }
         StartCoroutine(BeginPlayerTurn());
     }
     private void ResetAllPieces()
     {
+        // 12/10: undo anything an interrupted opening / shop move / ending left on screen.
+        YutStageDialogue.Hide();
+        YutScreenFader.Clear();
+        YutUiVisibility.SetHidden(false);
+        YutUiVisibility.ShowAlone(rollButton, false);
+        if (cameraDirector != null) cameraDirector.CancelTransitions();
+        RestoreCharacterMotion();
+        ClearSeals();
+        opponentFirst=false;
+        orderThrowPending=orderThrowRequested=false;
         market?.Reset();
+        Time.timeScale = 1f; captureDamagePending = 0;
+        YutRouteRules.ClosedNode = -1;
+        pendingSeals[0].Clear(); pendingSeals[1].Clear();
+        ruleLine = null;
+        RefreshRuleMarkers();
         if(soulResultUI) soulResultUI.ClearAll();
         if (cameraDirector != null) cameraDirector.EndScaleFocus();
         if (duelHealth != null) duelHealth.ResetMatch();
@@ -849,7 +1400,7 @@ public class YutTurnManager : MonoBehaviour
             YutTurnPool pool = showingPlayerPool ? playerPool : opponentPool;
             var text = new StringBuilder("Last roll: " + latestRoll + "\n");
             text.Append(showingPlayerPool ? "Player" : "Opponent");
-            text.Append(" | Throws: ").Append(pool.RollsTaken).Append(" / ").Append(YutTurnPool.MaxRollsPerTurn);
+            text.Append(" | Throws: ").Append(pool.RollsTaken).Append(" / ").Append(pool.RollLimit);
             text.Append(" | Ready: ").Append(pool.PendingRolls);
             text.Append("\nBonus: ").Append(pool.BonusAwarded ? "already awarded" : "Yut / Mo / Capture required");
             text.Append("\nSaved: ");
@@ -887,7 +1438,7 @@ public class YutTurnManager : MonoBehaviour
         if (!useDestinationClicks || !CanSelect() || selectedIndex < 0 || !PieceAvailable(playerPieces, selectedIndex)) return;
         int pieceIndex = selectedIndex;
         int startNode = playerPieces[pieceIndex].CurrentNodeId;
-        shownMoves.AddRange(YutMoveOptions.Build(startNode,playerPool.Results));
+        shownMoves.AddRange(PlayerOptions(pieceIndex,startNode));
         destinationPicker.ShowMoves(playerPieces[pieceIndex], shownMoves,
             option => CommitDestination(pieceIndex,startNode,option));
     }
@@ -896,7 +1447,7 @@ public class YutTurnManager : MonoBehaviour
         if (!useDestinationClicks || !CanSelect() || pieceIndex != selectedIndex || chosen == null
             || !PieceAvailable(playerPieces, pieceIndex) || playerPieces[pieceIndex].CurrentNodeId != startNode) return;
         // Rebuild from the live pool. Old markers cannot spend an already-used result.
-        foreach (var option in YutMoveOptions.Build(startNode,playerPool.Results))
+        foreach (var option in PlayerOptions(pieceIndex,startNode))
             if (YutMoveOptions.Matches(option,chosen))
             {
                 selectedResultId=option.Legs[0].ResultId;
@@ -916,6 +1467,7 @@ public class YutTurnManager : MonoBehaviour
 
     private void OnDisable()
     {
+        Time.timeScale = 1f;
         market?.Reset();
         // Scene teardown may already have destroyed pieces and board transforms.
         // Do not restart gameplay, reset HP/pieces, or refresh board UI here.
@@ -955,7 +1507,8 @@ public class YutTurnManager : MonoBehaviour
     private IEnumerator PreviewOfferRoutine()
     {
         SetState(TurnState.Preparing,"Preview offer");
-        yield return market.BeginRound(duelHealth,cameraDirector,5,10,1f);
+        yield return market.BeginRound(duelHealth,cameraDirector,5,10,1f,NodeOccupied);
+        RefreshRuleMarkers();
         duelHealth.BeginTurn(true);playerPool.BeginTurn();
         yield return PreparePlayerPhase();
     }

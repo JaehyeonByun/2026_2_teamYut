@@ -24,15 +24,20 @@ public static class YutOpponentBrain
     // results: (id, steps). randomness: 0 = always best, 1 = uniform random.
     public static YutAiChoice Choose(int[] ownNodes, int[] enemyNodes, IList<int> candidates,
         IList<KeyValuePair<int, int>> results, int finishAdjustmentPerPiece, double randomness, Random random)
+        => Choose(ownNodes, enemyNodes, candidates, results, finishAdjustmentPerPiece, randomness, random, 1);
+    // stackMultiplier: 12/10 item - a group of 2+ pieces walks steps * stackMultiplier squares.
+    public static YutAiChoice Choose(int[] ownNodes, int[] enemyNodes, IList<int> candidates,
+        IList<KeyValuePair<int, int>> results, int finishAdjustmentPerPiece, double randomness, Random random, int stackMultiplier)
     {
         var all = new List<YutAiChoice>();
         foreach (int piece in candidates)
             foreach (var result in results)
             {
                 int start = ownNodes[piece];
-                all.Add(Evaluate(ownNodes, enemyNodes, piece, result.Key, result.Value, false, finishAdjustmentPerPiece));
+                int walk = YutGroupRules.Members(ownNodes, piece).Count >= 2 ? result.Value * Math.Max(1, stackMultiplier) : result.Value;
+                all.Add(Evaluate(ownNodes, enemyNodes, piece, result.Key, walk, false, finishAdjustmentPerPiece));
                 if (YutRouteRules.HasRouteChoice(start))
-                    all.Add(Evaluate(ownNodes, enemyNodes, piece, result.Key, result.Value, true, finishAdjustmentPerPiece));
+                    all.Add(Evaluate(ownNodes, enemyNodes, piece, result.Key, walk, true, finishAdjustmentPerPiece));
             }
         if (all.Count == 0) return null;
         if (random.NextDouble() < randomness) return all[random.Next(all.Count)];

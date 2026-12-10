@@ -11,6 +11,50 @@ public class YutPieceMovement : MonoBehaviour
     [SerializeField] private Transform[] route;
     [SerializeField, Min(0.01f)] private float moveSpeed = 1.2f;
     [SerializeField] private float heightOffset = 0.015f;
+    [Tooltip("12/10: stand on the board's top surface instead of floating at the node point's height.")]
+    [SerializeField] private bool snapToBoard = true;
+    private float pivotLift = float.NaN;
+    private static float boardTop = float.NaN;
+    private static int boardFrame = -1;
+    // Board surface height: the biggest renderer of the WoodenYutBoardLayout object (looked up once per scene load).
+    private static bool BoardTop(out float top)
+    {
+        if (boardFrame < 0 || float.IsNaN(boardTop))
+        {
+            boardFrame = 0;
+            foreach (var mb in FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
+            {
+                if (!mb || mb.GetType().Name != "WoodenYutBoardLayout") continue;
+                float best = -1f;
+                foreach (var r in mb.GetComponentsInChildren<MeshRenderer>())
+                {
+                    if (r.GetComponentInParent<YutPieceMovement>()) continue;
+                    var s = r.bounds.size; float area = s.x * s.z;
+                    if (area > best) { best = area; boardTop = r.bounds.max.y; }
+                }
+                break;
+            }
+        }
+        top = boardTop;
+        return !float.IsNaN(boardTop);
+    }
+    private void OnDestroy() { boardTop = float.NaN; boardFrame = -1; }
+    private Vector3 NodePosition(int node)
+    {
+        Vector3 p = GetPoint(node).position;
+        if (snapToBoard && node != YutRouteRules.Waiting && node != YutRouteRules.Finished && BoardTop(out float top))
+        {
+            if (float.IsNaN(pivotLift))
+            {
+                float min = float.MaxValue;
+                foreach (var r in GetComponentsInChildren<Renderer>(true))
+                    if (r is MeshRenderer || r is SkinnedMeshRenderer) min = Mathf.Min(min, r.bounds.min.y);
+                pivotLift = min < float.MaxValue ? transform.position.y - min : heightOffset;
+            }
+            return new Vector3(p.x, top + pivotLift + .001f + stackOffset, p.z);
+        }
+        return p + Vector3.up * (heightOffset + stackOffset);
+    }
     [Header("New shortcut nodes (center is separate)")]
     [SerializeField] private Transform centerPoint;
     [SerializeField] private Transform[] diagonalA = new Transform[4];
@@ -83,7 +127,7 @@ public class YutPieceMovement : MonoBehaviour
 
     public bool TryMoveBySteps(int steps, bool useShortcut)
     {
-        if (!initialized || !isActiveAndEnabled || isMoving || IsFinished || steps < 1 || steps > 5)
+        if (!initialized || !isActiveAndEnabled || isMoving || IsFinished || steps < 1 || steps > 10)
             return false;
         if (useShortcut && !HasRouteChoice) return false;
         List<int> plan = YutRouteRules.BuildMove(currentNodeId, steps, useShortcut);
@@ -97,7 +141,7 @@ public class YutPieceMovement : MonoBehaviour
 
     public string PreviewDestination(int steps, bool useShortcut)
     {
-        if (!initialized || steps < 1 || steps > 5 || IsFinished) return "Unavailable";
+        if (!initialized || steps < 1 || steps > 10 || IsFinished) return "Unavailable";
         List<int> plan = YutRouteRules.BuildMove(currentNodeId, steps, useShortcut);
         return YutRouteRules.NodeName(plan[plan.Count - 1]);
     }
@@ -106,7 +150,7 @@ public class YutPieceMovement : MonoBehaviour
     {
         foreach (int node in plan)
         {
-            Vector3 target = GetPoint(node).position + Vector3.up * (heightOffset + stackOffset);
+            Vector3 target = NodePosition(node);
             while ((transform.position - target).sqrMagnitude > 0.000001f)
             {
                 transform.position = Vector3.MoveTowards(transform.position, target,
@@ -119,6 +163,8 @@ public class YutPieceMovement : MonoBehaviour
         Debug.Log(name + ": " + CurrentNodeName, this);
     }
 
+    // 12/10: where this piece would stand on a node (board top), for markers such as the trap tile.
+    public Vector3 BoardPosition(int node) => initialized ? NodePosition(node) : Vector3.zero;
     // Expose the already assigned board anchor for destination UI. No remapping needed.
     public Transform GetBoardPoint(int node)
     {
@@ -190,7 +236,7 @@ public class YutPieceMovement : MonoBehaviour
     {
         stackOffset = 0f; // Stack count UI replaces vertical stacking.
         if (initialized && !isMoving)
-            transform.position = GetPoint(currentNodeId).position + Vector3.up * (heightOffset + stackOffset);
+            transform.position = NodePosition(currentNodeId);
     }
 
 #if UNITY_EDITOR

@@ -17,6 +17,8 @@ public sealed class YutMarket
     // 12/6: the bottom-left text box (coins / owned items) is hidden; coins stay on the draft HUD
     // and owned items on the table tray. Set true to bring the box back.
     public static bool ShowItemTextHud = false;
+    // 12/10: going to / leaving the shop backs away into black, cuts, then pushes in (set by YutTurnManager).
+    public static bool UseFadeTransition = true;
     GameObject overlay, hud;
     Text hudText;
     Font font;
@@ -27,7 +29,7 @@ public sealed class YutMarket
         ownsSettings = !settings;
         this.settings = settings ? settings : ScriptableObject.CreateInstance<YutMarketSettings>();
     }
-    public void Reset() { Close(); rules.Reset(); RefreshHud(); RefreshTable(); }
+    public void Reset() { Close(); rules.Reset(); ResetRuleChanges(); RefreshHud(); RefreshTable(); }
     YutItemTray tray; bool trayLooked;
     // Shows owned items on the table (YutItemTray), if one is in the scene.
     void RefreshTable()
@@ -41,18 +43,125 @@ public sealed class YutMarket
     public void SetCompletedRoundsForPreview(int completed) { rules.SetCompletedRoundsForPreview(completed); }
 #endif
     int Amount(int i) => Mathf.Max(0, settings.GetItem(i).amount);
-    // Attacker-side finish bonus without consuming the defender's ward (used by the opponent AI).
-    public int AttackBonus(bool player) => rules.RoundBonus + Amount(0) * rules.Count(player, 0);
-    public int FinishModifier(bool player, int members)
-    {
-        var amounts = new int[6]; for (int i = 0; i < 6; i++) amounts[i] = Amount(i);
-        return rules.FinishModifier(player, members, amounts);
-    }
+    int[] Amounts() { var a = new int[YutMarketRules.ItemCount]; for (int i = 0; i < a.Length; i++) a[i] = Amount(i); return a; }
+    public int Count(bool player, int item) => rules.Count(player, item);
+    // Attacker-side finish bonus (used by the opponent AI's scoring).
+    public int AttackBonus(bool player) => Amount(3) * rules.Count(player, 3);
+    public int FinishModifier(bool player, int members) => rules.FinishModifier(player, members, Amounts());
+
+    // ---- 12/10 item effects (ids: see YutMarketSettings) ----
+    // 0 dinosaur: Yut/Mo weight multiplier for this side's throws.
+    public float YutMoBoost(bool player) { int n = rules.Count(player, 0); return n == 0 ? 1f : 1f + (Mathf.Max(1, Amount(0)) - 1f) * n; }
+    // 1 canned food: heal at the start of the owner's turn. Returns the amount healed.
+    public int TurnStartHeal(bool player, DuelHealth hp)
+    { int n = rules.Count(player, 1); return n > 0 ? hp.Heal(player, Amount(1) * n) : 0; }
+    // 4 lost-property tag: how many of 'victim's pieces get sealed this turn (from the other side's tags).
+    public int SealCount(bool victimIsPlayer) => rules.Count(!victimIsPlayer, 4) * Mathf.Max(1, Amount(4));
+    // 5 torn exam paper: step multiplier for a moving group of 2+ pieces.
+    public int StackMultiplier(bool player) { int n = rules.Count(player, 5); return n == 0 ? 1 : 1 + (Mathf.Max(1, Amount(5)) - 1) * n; }
+    // 6 old cheque: price after the owner's discounts (player only; the opponent never buys).
+    public int Price(int cost) { float k = Mathf.Pow(1f - Mathf.Clamp01(Amount(6) / 100f), rules.Count(true, 6)); return Mathf.Max(1, Mathf.CeilToInt(cost * k)); }
+    // 7 silver bell: heal when one of the owner's groups finishes.
+    public int FinishHeal(bool player, DuelHealth hp)
+    { int n = rules.Count(player, 7); return n > 0 ? hp.Heal(player, Amount(7) * n) : 0; }
+    // 8 melted candle: throw limit for this side (2 = one throw + one bonus).
+    public int RollLimit(bool player) => YutTurnPool.MaxRollsPerTurn + rules.Count(player, 8) * Mathf.Max(1, Amount(8));
+    // 9 mosquito pumpkin: capturing deals damage (carrot/feather apply) and heals the capturer.
     public void Captured(bool player, DuelHealth hp)
-    { int n = rules.Count(player, 2); if (n > 0) hp.Heal(player, Amount(2) * n); }
-    public IEnumerator BeginRound(DuelHealth hp, CameraDirector camera, int first, int interval, float chance)
     {
-        bool shop = rules.BeginRound(first, interval, settings.incomePerRound);
+        int n = rules.Count(player, 9);
+        if (n <= 0) return;
+        int dmg = rules.AdjustDamage(player, Amount(9) * n, Amounts());
+        if (dmg > 0) hp.ApplyDemoDamage(!player, dmg);
+        if (!hp.IsOver) hp.Heal(player, Amount(9) * n);
+    }
+    // 10 bronze cup: moving with Do pushes every other piece on the board forward.
+    public bool HasCup(bool player) => rules.Count(player, 10) > 0;
+    // ---- 12/10 rule-change offers ----
+    // Lasting rules count down once per round; the board markers are drawn by YutTurnManager.
+    public int TrapNode { get; private set; } = -1;
+    public int TrapType { get; private set; }          // 0: HP loss, 1: that piece skips its next turn, 2: coins taken
+    public int TrapDamage => Mathf.Max(0, settings.trapDamage);
+    public int CursedSteps => cursedLeft > 0 ? cursedSteps : -1;
+    int trapLeft, closedLeft, captureLeft, cursedLeft, cursedSteps = -1;
+    void ResetRuleChanges()
+    {
+        TrapNode = -1; trapLeft = closedLeft = captureLeft = cursedLeft = 0; cursedSteps = -1;
+        YutRouteRules.ClosedNode = -1;
+    }
+    void TickRuleChanges()
+    {
+        if (trapLeft > 0 && --trapLeft == 0) TrapNode = -1;
+        if (closedLeft > 0 && --closedLeft == 0) YutRouteRules.ClosedNode = -1;
+        if (captureLeft > 0) captureLeft--;
+        if (cursedLeft > 0 && --cursedLeft == 0) cursedSteps = -1;
+    }
+    public int SeizeCoins() { int n = rules.Seize(settings.trapCoins); RefreshHud(); return n; }
+    public int CaptureRuleDamage => captureLeft > 0 ? Mathf.Max(0, settings.captureDamage) : 0;
+    public int CursedYutDamage(int steps) => cursedLeft > 0 && steps == cursedSteps ? Mathf.Max(0, settings.yutDamage) : 0;
+    static readonly int[] TrapNodes = { 1, 2, 3, 4, 6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19, 21, 22, 23, 24, 26, 27, 28, 29 };
+    static readonly int[] ShortcutNodes = { 21, 22, 23, 24, 26, 27, 28, 29 };
+    int PickNode(int[] from, Func<int, bool> occupied)
+    {
+        var free = new System.Collections.Generic.List<int>();
+        foreach (int n in from)
+            if (n != TrapNode && n != YutRouteRules.ClosedNode && (occupied == null || !occupied(n))) free.Add(n);
+        return free.Count == 0 ? -1 : free[random.Next(free.Count)];
+    }
+    public static string YutName(int steps) => steps switch { 1 => "도", 2 => "개", 3 => "걸", 4 => "윷", 5 => "모", _ => "?" };
+    static bool HasFinalConsonant(string s)
+    { if (string.IsNullOrEmpty(s)) return false; char c = s[s.Length - 1]; return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 != 0; }
+    public static string SubjectParticle(string s) => HasFinalConsonant(s) ? "이" : "가";
+    public static string ObjectParticle(string s) => HasFinalConsonant(s) ? "을" : "를";
+    // One random rule change the dokkaebi can propose right now. Returns the terms and what accepting does.
+    (string terms, Func<DuelHealth, string> apply) PickRule(DuelHealth hp, Func<int, bool> occupied)
+    {
+        var options = new System.Collections.Generic.List<(string, Func<DuelHealth, string>)>();
+        void Add(string terms, Func<DuelHealth, string> apply) => options.Add((terms, apply));
+        int rounds = Mathf.Max(1, settings.ruleRounds);
+        string during = $"\n({rounds}턴 동안 유지)";
+        if (trapLeft <= 0)
+        {
+            int node = PickNode(TrapNodes, null), type = random.Next(3);
+            string effect = type == 0 ? $"체력 −{TrapDamage}" : type == 1 ? "그 말은 다음 차례에 움직일 수 없음" : $"엽전 {settings.trapCoins}개 압수";
+            if (node >= 0) Add($"함정칸: 판 위 한 칸이 함정이 됩니다.\n말이 그 칸에 멈추면 {effect}.{during}",
+                h => { TrapNode = node; TrapType = type; trapLeft = rounds; return "판 위에 함정칸이 생겼습니다."; });
+        }
+        if (closedLeft <= 0)
+        {
+            int node = PickNode(ShortcutNodes, occupied);
+            if (node >= 0) Add($"지름길 칸 중 한 곳이 막힙니다.\n막힌 길을 만나면 길이 나올 때까지 되돌아갑니다.{during}",
+                h => { YutRouteRules.ClosedNode = node; closedLeft = rounds; return "지름길 한 칸이 막혔습니다."; });
+        }
+        int x = Mathf.Max(0, settings.mutualDamage);
+        Add($"서로 체력 −{x}. 즉시 적용됩니다.", h =>
+        {
+            h.ApplyDemoDamage(true, Mathf.Clamp(x, 0, h.PlayerHP - 1));      // never ends the match by itself
+            h.ApplyDemoDamage(false, Mathf.Clamp(x, 0, h.OpponentHP - 1));
+            return $"서로 체력 −{x}";
+        });
+        if (hp.PlayerHP <= settings.healThreshold || hp.OpponentHP <= settings.healThreshold)
+        {
+            int lo = Mathf.Max(0, settings.healMin), heal = random.Next(lo, Mathf.Max(lo, settings.healMax) + 1);
+            Add($"서로 체력 +{heal} 회복. 즉시 적용됩니다.", h => { h.Heal(true, heal); h.Heal(false, heal); return $"서로 체력 +{heal} 회복"; });
+        }
+        if (captureLeft <= 0)
+            Add($"말을 잡으면 잡힌 쪽 체력 −{Mathf.Max(0, settings.captureDamage)}.{during}",
+                h => { captureLeft = rounds; return "이제 말을 잡히면 체력이 깎입니다."; });
+        if (cursedLeft <= 0)
+        {
+            int steps = random.Next(1, 6); string name = YutName(steps);
+            Add($"'{name}'{ObjectParticle(name)} 던진 쪽은 체력 −{Mathf.Max(0, settings.yutDamage)}.{during}",
+                h => { cursedSteps = steps; cursedLeft = rounds; return $"이제 '{name}'{SubjectParticle(name)} 나오면 던진 쪽 체력이 깎입니다."; });
+        }
+        return options[random.Next(options.Count)];
+    }
+    // occupied (optional): true for board nodes with a piece on them (a shortcut node is only closed when empty).
+    public IEnumerator BeginRound(DuelHealth hp, CameraDirector camera, int first, int interval, float chance, Func<int, bool> occupied = null)
+    {
+        TickRuleChanges();
+        bool shop = rules.BeginRound(first, interval, settings.coinsPerTurn);
+        RefreshHud();
         if (rules.Round <= 3) yield break;
         // PRD: offers are spread out (chance grows each quiet round, resets after an offer).
         bool offer = !shop && rules.RollOffer(settings.offerCooldownRounds, Mathf.Clamp01(chance), random);
@@ -62,7 +171,8 @@ public sealed class YutMarket
             {
                 camera.EndThrowFocus();
                 bool physical = shop && view && view.Ready && camera.HasShopCamera;
-                if (shop) camera.ShowShop(); else camera.ShowDefault();
+                if (shop && UseFadeTransition && camera.HasShopCamera) yield return camera.FadeTransition(camera.ShowShop);
+                else if (shop) camera.ShowShop(); else camera.ShowDefault();
                 yield return null;
                 float timeout = Time.unscaledTime + 3f;
                 while (camera.IsBlending && Time.unscaledTime < timeout) yield return null;
@@ -70,15 +180,20 @@ public sealed class YutMarket
                 physical = physical && camera.IsShopViewReady;
                 if (shop)
                 {
-                    var unlocks = new int[6];
-                    for (int i = 0; i < 6; i++) unlocks[i] = Mathf.Max(1, settings.GetItem(i).unlockVisit);
+                    var unlocks = new int[YutMarketRules.ItemCount];
+                    var weights = new int[YutMarketRules.ItemCount];
+                    for (int i = 0; i < unlocks.Length; i++)
+                    {
+                        unlocks[i] = Mathf.Max(1, settings.GetItem(i).unlockVisit);
+                        weights[i] = settings.GetItem(i).rare ? 1 : 3;   // 12/10: rare goods appear a third as often
+                    }
                     int eligible = 0; foreach (int unlock in unlocks) if (unlock <= rules.Visits) eligible++;
                     if (eligible < 3)
                     {
                         Debug.LogWarning("Market: at least three items must unlock on visit one. Using original unlocks for this visit.");
-                        unlocks = new[] { 1, 1, 1, 1, 2, 3 };
+                        for (int i = 0; i < unlocks.Length; i++) unlocks[i] = 1;
                     }
-                    int[] picks = rules.Draw(unlocks, random);
+                    int[] picks = rules.Draw(unlocks, random, weights);
                     string[] labels = new string[3];
                     for (int i = 0; i < 3; i++) labels[i] = settings.Describe(picks[i]);
                     if (!rules.HasRoom(true))
@@ -87,7 +202,7 @@ public sealed class YutMarket
                         Show("영혼 장터", $"물건 자리 {rules.Capacity}칸이 가득 찼네. 이번엔 구경만 하고 가.", labels, physical, picks);
                         float lookUntil = Time.unscaledTime + Mathf.Max(1.5f, settings.opponentChoiceSeconds);
                         while (Time.unscaledTime < lookUntil) yield return null;
-                        int taken = rules.HasRoom(false) ? random.Next(3) : -1;
+                        int taken = rules.HasRoom(false) ? OpponentSlot(picks, -1) : -1;
                         if (taken >= 0) { rules.Award(false, picks[taken]); if (physical) view.MarkTaken(taken); RefreshTable(); }
                         string takenLine = taken >= 0 ? $"그럼 {settings.GetItem(picks[taken]).title}은 내가 가져갈게." : "나도 자리가 없네. 다음에 보자.";
                         Show(settings.speaker, takenLine, Array.Empty<string>());
@@ -104,62 +219,60 @@ public sealed class YutMarket
                     Show(settings.speaker, "그걸 골랐구나. 그럼 내 몫은…", Array.Empty<string>());
                     yield return new WaitForSecondsRealtime(Mathf.Max(settings.opponentChoiceSeconds,
                         "그걸 골랐구나. 그럼 내 몫은…".Length / Mathf.Max(1, settings.charactersPerSecond)));
-                    int theirs = YutMarketRules.ChooseOpponentSlot(mine, random);
-                    bool opponentTook = rules.Award(false, picks[theirs]);
+                    // 12/10: goods never stack, so the dokkaebi only takes something it does not have yet.
+                    int theirs = OpponentSlot(picks, mine);
+                    bool opponentTook = theirs >= 0 && rules.Award(false, picks[theirs]);
                     RefreshTable();
-                    if (physical && opponentTook) view.MarkTaken(theirs);
+                    // Its pick gets a coloured outline and stays in view for 2 seconds before the board.
+                    if (physical && opponentTook) view.MarkOpponentPick(theirs);
                     if (reaction) reaction.SetThinking(false);
                     // 12/6: both picked -> say what the dokkaebi took, then back to the board after 1 second.
-                    string tookLine = opponentTook ? $"나는 {settings.GetItem(picks[theirs]).title}을 가져갈게." : "내 자리는 가득 찼네. 이번엔 넘어갈게.";
+                    string tookLine = opponentTook ? $"나는 {settings.GetItem(picks[theirs]).title}을 가져갈게." : "마음에 드는 게 없네. 이번엔 넘어갈게.";
                     Show(settings.speaker, tookLine, Array.Empty<string>());
-                    yield return ReturnToBoard(camera, tookLine);
+                    yield return ReturnToBoard(camera, tookLine, 2f);
                     goto RoundEnd;
                 }
                 else
                 {
-                    int cost = Mathf.Max(1, settings.medicineCost);
-                    bool medicine = rules.Coins >= cost && hp.PlayerHP < hp.PlayerMaxHP && random.Next(2) == 0;
-                    string terms = medicine ? $"엽전 {cost}개 지불 → 체력 최대 {settings.medicineHealing} 회복. 즉시 적용." :
-                        $"엽전 {settings.riskCoins}개 획득 → 이번 턴 양쪽 완주 피해 +{settings.riskDamage}.\n다음 플레이어 턴 시작에 종료.";
+                    // 12/10: a rule-change offer. Plain notice text, no spoken lines.
+                    var rule = PickRule(hp, occupied);
                     if (reaction) reaction.SetThinking(true);
-                    Show(settings.speaker + "의 제의", (medicine ? settings.medicineGreeting : settings.riskGreeting) +
-                        "\n" + terms, new[] { "받아들인다", "거절한다" });
+                    Show("룰 변경 제의", $"{settings.speaker}{SubjectParticle(settings.speaker)} 룰 변경을 제의합니다.\n{rule.terms}",
+                        new[] { "받아들인다", "거절한다" });
                     while (selection < 0) yield return null;
-                    bool accepted = selection == 0;
-                    string report = settings.refusedLine;
-                    if (accepted && medicine && rules.TryPay(cost))
-                        report = settings.acceptedLine + $"\n엽전 −{cost} · 체력 {hp.Heal(true, Mathf.Max(0, settings.medicineHealing))} 회복";
-                    else if (accepted && !medicine)
-                    {
-                        rules.AcceptRisk(settings.riskCoins, settings.riskDamage);
-                        report = settings.acceptedLine + $"\n엽전 +{settings.riskCoins} · 이번 턴 양쪽 완주 피해 +{settings.riskDamage}";
-                    }
+                    string report = selection == 0 ? "룰이 변경되었습니다.\n" + rule.apply(hp) : "제의를 거절했습니다. 룰은 그대로입니다.";
                     if (reaction) reaction.SetThinking(false);
-                    Show(settings.speaker, report, new[] { "계속" });
+                    Show("룰 변경 제의", report, new[] { "계속" });
                 }
                 while (selection < 0) yield return null;
                 Close();
             }
-        RoundEnd:
-            for (int i = 0; i < 2; i++)
-                if (rules.Count(i == 0, 5) > 0) hp.Heal(i == 0, Amount(5) * rules.Count(i == 0, 5));
+        RoundEnd:;
         }
         finally { Close(); RefreshHud(); }
     }
     // Keeps the last line on screen for at least 1 second (longer only if it is still being typed),
     // then closes the shop and moves the camera back to the board.
-    IEnumerator ReturnToBoard(CameraDirector camera, string line)
+    // A random slot (not 'exclude') holding something the opponent does not own yet; -1 if none.
+    int OpponentSlot(int[] picks, int exclude)
     {
-        float wait = Mathf.Max(1f, line.Length / Mathf.Max(1, settings.charactersPerSecond) + .3f);
+        var free = new System.Collections.Generic.List<int>();
+        for (int i = 0; i < picks.Length; i++) if (i != exclude && rules.Count(false, picks[i]) == 0) free.Add(i);
+        return free.Count == 0 ? -1 : free[random.Next(free.Count)];
+    }
+    IEnumerator ReturnToBoard(CameraDirector camera, string line, float minSeconds = 1f)
+    {
+        float wait = Mathf.Max(minSeconds, line.Length / Mathf.Max(1, settings.charactersPerSecond) + .3f);
         yield return new WaitForSecondsRealtime(wait);
-        Close();
-        if (camera) camera.ShowBoard();
+        if (camera && UseFadeTransition && camera.HasShopCamera)
+            yield return camera.FadeTransition(() => { Close(); camera.ShowBoard(); });
+        else { Close(); if (camera) camera.ShowBoard(); }
     }
     // Always-visible owned items and coins (handoff deck p.6: check owned effects at turn start).
     string Inventory(bool player)
     {
         var parts = new System.Collections.Generic.List<string>();
-        for (int i = 0; i < 6; i++)
+        for (int i = 0; i < YutMarketRules.ItemCount; i++)
         {
             int n = rules.Count(player, i);
             if (n > 0) parts.Add(settings.GetItem(i).title + (n > 1 ? " x" + n : ""));
@@ -172,7 +285,7 @@ public sealed class YutMarket
         if (!draftLooked) { draftHud = UnityEngine.Object.FindFirstObjectByType<YutDraftHud>(); draftLooked = true; }
         if (draftHud) draftHud.SetCoins(rules.Coins);
         bool any = rules.Coins > 0;
-        for (int i = 0; i < 6 && !any; i++) any = rules.Count(true, i) > 0 || rules.Count(false, i) > 0;
+        for (int i = 0; i < YutMarketRules.ItemCount && !any; i++) any = rules.Count(true, i) > 0 || rules.Count(false, i) > 0;
         if (!any || !ShowItemTextHud) { if (hud) hud.SetActive(false); return; }
         if (!hud)
         {

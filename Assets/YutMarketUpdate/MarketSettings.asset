@@ -13,30 +13,61 @@ MonoBehaviour:
   m_Name: MarketSettings
   m_EditorClassIdentifier: Assembly-CSharp::YutMarketSettings
   items:
-  - title: "\uC22F\uBA39"
+  - title: "\uB0A1\uC740 \uACF5\uB8E1 \uC778\uD615"
     unlockVisit: 1
     amount: 2
-    visualPrefab: {fileID: 0}
-  - title: "\uB9E4\uB4ED\uB048"
+    rare: 1
+    visualPrefab: {fileID: 5923342233239472469, guid: 5fcaab917085f9b44862e029ad09c302, type: 3}
+  - title: "\uC624\uB798\uB41C \uC7A5\uC870\uB9BC \uCE94"
+    unlockVisit: 1
+    amount: 5
+    rare: 1
+    visualPrefab: {fileID: 536794536789716022, guid: f0944343b4bd13b45a5814f40f1d2090, type: 3}
+  - title: "\uBC41\uC0C8\uC758 \uAE43\uD138"
+    unlockVisit: 1
+    amount: 5
+    rare: 1
+    visualPrefab: {fileID: 8200333273204125870, guid: b3f79fa27d8fed644807a6c069b6de0c, type: 3}
+  - title: "\uACF0\uD321\uC774 \uD540 \uB2F9\uADFC"
+    unlockVisit: 1
+    amount: 10
+    rare: 1
+    visualPrefab: {fileID: 196498877147522579, guid: b0609e0e7aa1c2546814b9eb3fc724f3, type: 3}
+  - title: "\uBD84\uC2E4\uBB3C \uC774\uB984\uD45C"
+    unlockVisit: 1
+    amount: 1
+    rare: 1
+    visualPrefab: {fileID: 4988203320290073723, guid: a9f74940ccb1cf846aada608d90121bc, type: 3}
+  - title: "\uCC22\uC5B4\uC9C4 \uBAA8\uC758\uACE0\uC0AC\uC9C0 \uD30C\uD3B8"
     unlockVisit: 1
     amount: 2
-    visualPrefab: {fileID: 0}
-  - title: "\uBC00\uB78D \uAD6C\uC2AC"
+    rare: 1
+    visualPrefab: {fileID: 9211342220652931274, guid: 09f72eabd9ffd9743ab8e3d6bec86ba7, type: 3}
+  - title: "\uC624\uB798\uB41C \uC218\uD45C"
     unlockVisit: 1
-    amount: 3
-    visualPrefab: {fileID: 0}
-  - title: "\uBD89\uC740 \uC778\uC7A5"
+    amount: 50
+    rare: 1
+    visualPrefab: {fileID: 8185074250794102848, guid: 571dd0ac25653894fab2feb4f4df60c8, type: 3}
+  - title: "\uC740\uBE5B \uBC29\uC6B8"
     unlockVisit: 1
-    amount: 4
-    visualPrefab: {fileID: 0}
-  - title: "\uBA39\uBE5B \uC625"
-    unlockVisit: 2
-    amount: 6
-    visualPrefab: {fileID: 0}
-  - title: "\uD63C\uBD88 \uC2EC\uC9C0"
-    unlockVisit: 3
-    amount: 4
-    visualPrefab: {fileID: 0}
+    amount: 10
+    rare: 0
+    visualPrefab: {fileID: 1722334273043252958, guid: ea54f445d1fc4084aa3ccddf0e5dde33, type: 3}
+  - title: "\uB2E4 \uB179\uC740 \uCD08"
+    unlockVisit: 1
+    amount: 1
+    rare: 0
+    visualPrefab: {fileID: 2087114291929903368, guid: 9ac8e917b9a4add428ccf9a0506ab9d8, type: 3}
+  - title: "\uBAA8\uAE30 \uD638\uBC15"
+    unlockVisit: 1
+    amount: 5
+    rare: 0
+    visualPrefab: {fileID: 5417053267118640741, guid: 35d55ba3bc696214daef234d99ecd1c4, type: 3}
+  - title: "\uCCAD\uB3D9 \uC220\uC794"
+    unlockVisit: 1
+    amount: 1
+    rare: 0
+    visualPrefab: {fileID: 3832749203809630992, guid: 34da3a749620cfa46a4361470445cc0c, type: 3}
   medicineCost: 2
   medicineHealing: 10
   riskCoins: 2

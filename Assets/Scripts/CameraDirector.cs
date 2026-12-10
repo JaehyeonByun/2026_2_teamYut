@@ -102,6 +102,10 @@ public class CameraDirector : MonoBehaviour
     [SerializeField] private CinemachineCamera shopCamera;
     public bool HasShopCamera => ready && shopCamera && shopCamera.isActiveAndEnabled;
     public bool IsShopViewReady => HasShopCamera && !IsBlending && activeTarget == shopCamera;
+    // 12/10: for the throw hands and the grain overlay.
+    public bool ShopActive => shopCamera != null && activeTarget == shopCamera;
+    public Transform ThrowCameraTransform => throwCamera != null ? throwCamera.transform : null;
+    public bool ThrowSelected => throwCamera != null && activeTarget == throwCamera;
     public void ShowShop()
     {
         if (ready && !throwFocus && !scaleFocus)
@@ -151,6 +155,101 @@ public class CameraDirector : MonoBehaviour
         Activate(scaleCamera);
     }
     public void EndScaleFocus() { scaleFocus = false; }
+    // ---- 12/10: fade transitions (shop move, intro, ending) -------------------------------
+    [Header("Fade transitions (12/10)")]
+    [Tooltip("Seconds: pull back + fade to black, then push in + fade from black.")]
+    [SerializeField, Min(0f)] private float transitionFadeOut = .55f;
+    [SerializeField, Min(0f)] private float transitionFadeIn = .75f;
+    [Tooltip("Metres the current camera backs away while the screen goes black.")]
+    [SerializeField, Min(0f)] private float pullBackDistance = .45f;
+    [SerializeField, Min(0f)] private float pullBackFov = 6f;
+    [Tooltip("The next camera starts this far behind its pose and moves in while the screen clears.")]
+    [SerializeField, Min(0f)] private float pushInDistance = .55f;
+    [SerializeField, Min(0f)] private float pushInFov = 6f;
+    private CinemachineCamera movedCamera;
+    private Vector3 movedPosition;
+    private float movedFov;
+    private bool cutActive;
+    private CinemachineBlendDefinition savedBlend;
+    private CinemachineBlenderSettings savedCustomBlends;
+
+    // Black out while backing away, cut (no fly-through over unbuilt parts of the map), push in.
+    // whileBlack runs at full black: change cameras or close UI there.
+    public System.Collections.IEnumerator FadeTransition(System.Action whileBlack)
+    {
+        var from = activeTarget;
+        float startAlpha = YutScreenFader.Alpha;
+        BeginMove(from);
+        for (float t = 0f; t < transitionFadeOut; t += Time.unscaledDeltaTime)
+        {
+            float k = Mathf.SmoothStep(0f, 1f, t / transitionFadeOut);
+            YutScreenFader.Set(Mathf.Lerp(startAlpha, 1f, k));
+            Offset(-pullBackDistance * k, pullBackFov * k);
+            yield return null;
+        }
+        YutScreenFader.Set(1f);
+        RestoreMove();
+        yield return CutWhileBlack(whileBlack);
+        BeginMove(activeTarget);
+        Offset(-pushInDistance, pushInFov);
+        yield return null;
+        for (float t = 0f; t < transitionFadeIn; t += Time.unscaledDeltaTime)
+        {
+            float k = Mathf.SmoothStep(0f, 1f, t / transitionFadeIn);
+            YutScreenFader.Set(1f - k);
+            Offset(-pushInDistance * (1f - k), pushInFov * (1f - k));
+            yield return null;
+        }
+        YutScreenFader.Set(0f);
+        RestoreMove();
+    }
+    // Switch cameras with a Cut instead of the brain's blend, for the next two frames only.
+    public System.Collections.IEnumerator CutWhileBlack(System.Action change)
+    {
+        if (brain != null && !cutActive)
+        {
+            savedBlend = brain.DefaultBlend;
+            savedCustomBlends = brain.CustomBlends;
+            cutActive = true;
+            brain.DefaultBlend = new CinemachineBlendDefinition(CinemachineBlendDefinition.Styles.Cut, 0f);
+            brain.CustomBlends = null;
+        }
+        change?.Invoke();
+        yield return null;
+        yield return null;
+        RestoreBlend();
+    }
+    // Called on match reset: undo anything an interrupted transition left behind.
+    public void CancelTransitions() { RestoreMove(); RestoreBlend(); }
+    private void RestoreBlend()
+    {
+        if (!cutActive || brain == null) return;
+        brain.DefaultBlend = savedBlend;
+        brain.CustomBlends = savedCustomBlends;
+        cutActive = false;
+    }
+    private void BeginMove(CinemachineCamera cam)
+    {
+        RestoreMove();
+        if (cam == null || cam == throwCamera) return;   // the throw camera keeps its fixed pose
+        movedCamera = cam;
+        movedPosition = cam.transform.position;
+        movedFov = cam.Lens.FieldOfView;
+    }
+    private void Offset(float forwardMetres, float extraFov)
+    {
+        if (movedCamera == null) return;
+        movedCamera.transform.position = movedPosition + movedCamera.transform.forward * forwardMetres;
+        var lens = movedCamera.Lens; lens.FieldOfView = Mathf.Clamp(movedFov + extraFov, 1f, 179f); movedCamera.Lens = lens;
+    }
+    private void RestoreMove()
+    {
+        if (movedCamera == null) return;
+        movedCamera.transform.position = movedPosition;
+        var lens = movedCamera.Lens; lens.FieldOfView = movedFov; movedCamera.Lens = lens;
+        movedCamera = null;
+    }
+
     private void Activate(CinemachineCamera target)
     {
         activeTarget=target;

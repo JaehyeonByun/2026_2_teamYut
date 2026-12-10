@@ -12,7 +12,15 @@ public sealed class YutGrainJitter : MonoBehaviour
     float next;
 
     void OnEnable() { image = GetComponent<RawImage>(); Apply(true); }
-    void Update() { Apply(false); }
+    // 12/10: no grain while the shop is on screen.
+    CameraDirector director; bool looked;
+    void Update()
+    {
+        if (!looked) { director = FindFirstObjectByType<CameraDirector>(); looked = true; }
+        bool shop = director && director.ShopActive;
+        if (image && image.enabled == shop) image.enabled = !shop;
+        Apply(false);
+    }
 
     void Apply(bool force)
     {

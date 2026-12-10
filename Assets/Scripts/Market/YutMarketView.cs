@@ -30,6 +30,88 @@ public sealed class YutMarketView : MonoBehaviour
     [Tooltip("12/6: while choosing goods, hide the dialogue box this many seconds after its text finishes typing.")]
     [Min(0f)] public float hideDialogueAfterTyped = .5f;
     public float rayDistance = 30f;
+    [HideInInspector] public bool stageStyle;   // set by YutUiSkin (UI renewal on)
+
+    // 12/10: every spoken line uses the story-dialogue look (black gradient along the bottom, one white
+    // line, no name); offers that ask for a choice keep a popup (hanji panel, title, tab buttons).
+    void ApplyLayout(bool popup, string[] choices)
+    {
+        var skin = YutUiSkin.Active;
+        // dialogueRoot is the canvas; the box that holds the texts is their parent ("DialoguePanel").
+        var panel = dialogueText && dialogueText.transform.parent is RectTransform p ? p : (RectTransform)dialogueRoot.transform;
+        var img = panel.GetComponent<Image>();
+        if (detailsText) detailsText.gameObject.SetActive(false);   // the hover tooltip shows item effects
+        int n = 0;
+        for (int i = 0; i < choiceButtons.Length; i++) if (choiceButtons[i].gameObject.activeSelf) n++;
+        if (popup)
+        {
+            if (img) { img.sprite = skin ? skin.Paper : null; img.type = Image.Type.Sliced; img.pixelsPerUnitMultiplier = 1.6f; img.color = skin && skin.Paper ? Color.white : new Color(.95f, .92f, .85f); img.raycastTarget = true; }
+            panel.anchorMin = panel.anchorMax = new Vector2(.5f, .5f); panel.pivot = new Vector2(.5f, .5f);
+            panel.anchoredPosition = new Vector2(0f, -10f); panel.sizeDelta = new Vector2(660f, 300f);
+            Ink ink = new Ink(skin);
+            if (titleText) titleText.gameObject.SetActive(false);   // 12/10: no title on the offer popup
+            if (dialogueText)
+            {
+                var r = dialogueText.rectTransform; r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one; r.pivot = new Vector2(.5f, .5f);
+                r.offsetMin = new Vector2(44, 92); r.offsetMax = new Vector2(-44, -34);
+                Style(dialogueText, 23, TextAnchor.MiddleCenter, ink.body, false);
+            }
+            for (int i = 0, k = 0; i < choiceButtons.Length; i++)
+            {
+                var b = choiceButtons[i]; if (!b.gameObject.activeSelf) continue;
+                var r = (RectTransform)b.transform;
+                Place(r, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2((k - (n - 1) * .5f) * 200f, 28f), new Vector2(180, 48));
+                var bi = b.GetComponent<Image>();
+                if (bi) { bi.sprite = skin ? skin.Tab : null; bi.type = Image.Type.Sliced; bi.pixelsPerUnitMultiplier = 1.6f; bi.color = Color.white; b.targetGraphic = bi; }
+                var c = b.colors; c.normalColor = Color.white; c.highlightedColor = new Color(1f, .93f, .8f); c.pressedColor = new Color(.85f, .8f, .72f);
+                c.selectedColor = Color.white; c.disabledColor = new Color(.8f, .78f, .74f, .7f); b.colors = c;
+                StretchLabel(choiceLabels[i]); Style(choiceLabels[i], 22, TextAnchor.MiddleCenter, ink.body, false);
+                choiceLabels[i].text = choices[i];
+                k++;
+            }
+        }
+        else
+        {
+            if (img) { img.sprite = skin ? skin.Gradient : null; img.type = Image.Type.Simple; img.color = skin && skin.Gradient ? Color.white : new Color(0, 0, 0, .7f); img.raycastTarget = false; }
+            panel.anchorMin = new Vector2(0f, 0f); panel.anchorMax = new Vector2(1f, 0f); panel.pivot = new Vector2(.5f, 0f);
+            panel.anchoredPosition = Vector2.zero; panel.sizeDelta = new Vector2(0f, 270f);
+            if (titleText) titleText.gameObject.SetActive(false);    // no names on spoken lines
+            if (dialogueText)
+            {
+                Place(dialogueText.rectTransform, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 64), new Vector2(1040, 120));
+                Style(dialogueText, 28, TextAnchor.LowerCenter, Color.white, true);
+            }
+            for (int i = 0, k = 0; i < choiceButtons.Length; i++)
+            {
+                var b = choiceButtons[i]; if (!b.gameObject.activeSelf) continue;
+                Place((RectTransform)b.transform, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2((k - (n - 1) * .5f) * 220f, 22f), new Vector2(200, 40));
+                var bi = b.GetComponent<Image>();
+                if (bi) { bi.sprite = null; bi.color = new Color(0, 0, 0, 0); }
+                StretchLabel(choiceLabels[i]); Style(choiceLabels[i], 24, TextAnchor.MiddleCenter, Color.white, true);
+                b.targetGraphic = choiceLabels[i];
+                var c = b.colors; c.normalColor = new Color(1, 1, 1, .8f); c.highlightedColor = Color.white; c.pressedColor = new Color(.8f, .8f, .8f);
+                c.selectedColor = new Color(1, 1, 1, .8f); c.disabledColor = new Color(1, 1, 1, .35f); b.colors = c;
+                choiceLabels[i].text = "▶ " + choices[i];
+                k++;
+            }
+        }
+    }
+    struct Ink
+    {
+        public Color title, body;
+        public Ink(YutUiSkin s) { title = new Color(.42f, .13f, .15f); body = s ? s.ink : new Color(.14f, .1f, .09f); }
+    }
+    static void Place(RectTransform r, Vector2 aMin, Vector2 aMax, Vector2 pivot, Vector2 pos, Vector2 size)
+    { r.anchorMin = aMin; r.anchorMax = aMax; r.pivot = pivot; r.anchoredPosition = pos; r.sizeDelta = size; }
+    static void StretchLabel(Text l)
+    { if (!l) return; var r = l.rectTransform; r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one; r.offsetMin = r.offsetMax = Vector2.zero; }
+    static void Style(Text t, int size, TextAnchor anchor, Color color, bool shadow)
+    {
+        if (!t) return;
+        t.fontSize = size; t.resizeTextForBestFit = false; t.alignment = anchor; t.color = color;
+        t.horizontalOverflow = HorizontalWrapMode.Wrap; t.verticalOverflow = VerticalWrapMode.Overflow;
+        var sh = t.GetComponent<Shadow>(); if (sh) sh.enabled = shadow;
+    }
     Action<int> choose;
     string fullText = "";
     string[] descriptions;
@@ -65,6 +147,7 @@ public sealed class YutMarketView : MonoBehaviour
             if (i < choices.Length) choiceLabels[i].text = choices[i];
             choiceButtons[i].onClick.AddListener(() => Select(index));
         }
+        if (stageStyle) ApplyLayout(!useWorld && choices.Length > 0, choices);
         if (useWorld && picks != null)
             for (int i = 0; i < 3; i++) slots[i].Present(settings.GetItem(picks[i]).visualPrefab);
     }
@@ -80,6 +163,12 @@ public sealed class YutMarketView : MonoBehaviour
     public void MarkTaken(int slot)
     {
         if (slot >= 0 && slot < slots.Length) slots[slot].Clear();
+    }
+    [Tooltip("12/10: outline on the goods the opponent picked.")]
+    public Color opponentPickOutline = new Color(.85f, .16f, .16f);
+    public void MarkOpponentPick(int slot)
+    {
+        if (slot >= 0 && slot < slots.Length && slots[slot]) slots[slot].SetOutline(true, opponentPickOutline);
     }
     public void Close()
     {

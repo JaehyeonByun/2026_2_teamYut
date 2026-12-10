@@ -14,7 +14,7 @@ public static class YutDestinationRules
     public static List<YutDestinationOption> Build(int startNode, int steps)
     {
         var options = new List<YutDestinationOption>();
-        if (startNode < YutRouteRules.Waiting || startNode >= YutRouteRules.Finished || steps < 1 || steps > 5)
+        if (startNode < YutRouteRules.Waiting || startNode >= YutRouteRules.Finished || steps < 1 || steps > 10)
             return options;
         Add(options, startNode, steps, false);
         if (YutRouteRules.HasRouteChoice(startNode)) Add(options, startNode, steps, true);

@@ -31,6 +31,7 @@ public class OpponentReactionController : MonoBehaviour
     private bool terminal;
     private bool animatorReady;
     public Reaction CurrentReaction => currentReaction;
+    public SpriteRenderer CharacterRenderer => characterRenderer;   // 12/10: used by the ending motion
 
     private void Awake()
     {

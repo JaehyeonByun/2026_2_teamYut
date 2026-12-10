@@ -85,7 +85,8 @@ public sealed class YutItemTray : MonoBehaviour
         g.transform.localPosition = Vector3.up * (size.y * placeholderSize * (type == PrimitiveType.Cube || type == PrimitiveType.Sphere ? .5f : 1f));
         block ??= new MaterialPropertyBlock();
         var r = g.GetComponent<Renderer>();
-        Color c = id >= 0 && id < itemColors.Length ? itemColors[id] : Color.gray;
+        // 12/10: 11 goods now; ids past the Inspector palette get a colour of their own.
+        Color c = id >= 0 && id < itemColors.Length && id < 6 ? itemColors[id] : Color.HSVToRGB((id * .137f) % 1f, .55f, .8f);
         r.GetPropertyBlock(block); block.SetColor("_BaseColor", c); block.SetColor("_Color", c); r.SetPropertyBlock(block);
         return g;
     }

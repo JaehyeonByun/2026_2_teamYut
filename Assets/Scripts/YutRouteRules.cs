@@ -9,13 +9,17 @@ public static class YutRouteRules
     public const int Waiting = 0;
     public const int Center = 25;
     public const int Finished = 30;
-    public static bool HasRouteChoice(int node) => node == 5 || node == 10;
+    // 12/10 rule-change offer "지름길 한 칸 폐쇄": one diagonal node (21-24, 26-29) is closed; -1 = all open.
+    // A move that would enter it walks back until another road opens (corner -> outer road, centre -> other exit).
+    public static int ClosedNode = -1;
+    public static bool HasRouteChoice(int node) =>
+        (node == 5 && ClosedNode != 21 && ClosedNode != 22) || (node == 10 && ClosedNode != 26 && ClosedNode != 27);
 
     public static List<int> BuildMove(int startNode, int steps, bool useShortcut)
     {
         if (startNode < Waiting || startNode > Finished)
             throw new ArgumentOutOfRangeException(nameof(startNode));
-        if (steps < 1 || steps > 5)
+        if (steps < 1 || steps > 10)   // 12/10: up to 10 (a stacked group can walk twice its result)
             throw new ArgumentOutOfRangeException(nameof(steps));
         var path = new List<int>();
         int current = startNode;
@@ -31,6 +35,23 @@ public static class YutRouteRules
     }
 
     private static int NextNode(int node, int previous, bool enterShortcut)
+    {
+        if (ClosedNode < 0) return BaseNext(node, previous, enterShortcut);
+        // Walked back into the centre from 28: leave by the other exit.
+        if (node == Center && previous == 28) return ClosedNode == 23 ? 28 : 23;
+        int next = BaseNext(node, previous, enterShortcut);
+        if (next != ClosedNode) return next;
+        switch (node)
+        {
+            case 5: case 10: return node + 1;            // shortcut entry closed: stay on the outer road
+            case Center: return next == 23 ? 28 : 23;    // the other exit
+            case 21: return 5;                           // back to the corner, then the outer road
+            case 26: return 10;
+            case 23: case 28: return Center;             // back to the centre, then the other exit
+            default: return next;
+        }
+    }
+    private static int BaseNext(int node, int previous, bool enterShortcut)
     {
         if (node == Waiting) return 1;
         if (node == 5 && enterShortcut) return 21;
