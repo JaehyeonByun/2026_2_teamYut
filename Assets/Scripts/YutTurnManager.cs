@@ -107,8 +107,8 @@ public class YutTurnManager : MonoBehaviour
 
     [Header("Shop and offers")]
     [SerializeField] private bool enableMarket = true;
-    [SerializeField, Min(4)] private int firstShopRound = 5;
-    [SerializeField, Min(1)] private int shopInterval = 10;
+    [Tooltip("12/10 tempo: the shop opens every N rounds (3 = rounds 3, 6, 9, ...).")]
+    [SerializeField, Min(1)] private int shopEveryRounds = 3;
     [SerializeField, Range(0,1)] private float offerChance = .30f;
     [SerializeField] private YutMarketSettings marketSettings;
     [SerializeField] private YutMarketView marketView;
@@ -485,7 +485,7 @@ public class YutTurnManager : MonoBehaviour
             if(!playerPool.CompleteMove(captured)) { Fail("Missing pending player move."); yield break; }
             if(captured>0) lastOutcome+=playerPool.PendingRolls>0?" Roll again.":" Turn bonus already used: no extra roll.";
             if(CheckDuelVictory()) yield break;
-            if(leg.Steps==1 && market!=null && market.HasCup(true)) yield return CupAdvance(group);
+            if(leg.Steps==1 && market!=null && market.HasCup(true)) yield return CupAdvance(true, group);
             DiscardIfAllResting(playerPieces,playerPool);
             SetState(TurnState.PlayerMoving,lastOutcome+" "+Score());
             bool more=step+1<plan.Legs.Count;
@@ -507,7 +507,7 @@ public class YutTurnManager : MonoBehaviour
         if(market != null)
         {
             SetState(TurnState.Preparing, "Preparing next round...");
-            yield return market.BeginRound(duelHealth, cameraDirector, firstShopRound, shopInterval, offerChance, NodeOccupied);
+            yield return market.BeginRound(duelHealth, cameraDirector, shopEveryRounds, shopEveryRounds, offerChance, NodeOccupied);
             RefreshRuleMarkers();
         }
         if(!opponentFirst) turnNumber++;
@@ -631,7 +631,7 @@ public class YutTurnManager : MonoBehaviour
             if (!opponentPool.CompleteMove(captured)) { Fail("Missing pending opponent move."); yield break; }
             if (captured > 0) lastOutcome += opponentPool.PendingRolls > 0 ? " Roll again." : " Turn bonus already used: no extra roll.";
             if (CheckDuelVictory()) yield break;
-            if (result.Steps == 1 && market != null && market.HasCup(false)) yield return CupAdvance(group);
+            if (result.Steps == 1 && market != null && market.HasCup(false)) yield return CupAdvance(false, group);
             DiscardIfAllResting(opponentPieces, opponentPool);
             SetState(TurnState.OpponentMoving, lastOutcome + " " + Score());
             if(finishing) yield return WaitForScaleImpact();
@@ -761,7 +761,8 @@ public class YutTurnManager : MonoBehaviour
     private readonly System.Random itemRandom = new System.Random(System.Guid.NewGuid().GetHashCode());
     private readonly List<GameObject> sealMarkers = new List<GameObject>();
     private int StackMultiplier(bool player) => market != null ? market.StackMultiplier(player) : 1;
-    private static int Walk(int steps, int members, int multiplier) => Mathf.Clamp(members >= 2 ? steps * Mathf.Max(1, multiplier) : steps, 1, 10);
+    // 12/11 torn exam paper: a stacked group walks steps x (number of pieces in the stack), up to 10.
+    private static int Walk(int steps, int members, int multiplier) => Mathf.Clamp(members >= 2 && multiplier > 1 ? steps * members : steps, 1, 10);
     private void ApplyTurnStartItems(bool player)
     {
         ClearSeals();
@@ -796,24 +797,8 @@ public class YutTurnManager : MonoBehaviour
         foreach (var m in sealMarkers) if (m) Destroy(m);
         sealMarkers.Clear();
     }
-    // Small floating "봉인" tag above a sealed piece (follows it).
-    private GameObject SealMarker(YutPieceMovement piece)
-    {
-        var go = new GameObject("SealMarker (runtime)");
-        go.transform.SetParent(piece.transform, false);
-        var r = piece.GetComponentInChildren<Renderer>();
-        float top = r ? r.bounds.max.y - piece.transform.position.y : .08f;
-        go.transform.position = piece.transform.position + Vector3.up * (top + .05f);
-        var ls = piece.transform.lossyScale;
-        go.transform.localScale = new Vector3(1f / Mathf.Max(1e-3f, Mathf.Abs(ls.x)), 1f / Mathf.Max(1e-3f, Mathf.Abs(ls.y)), 1f / Mathf.Max(1e-3f, Mathf.Abs(ls.z)));
-        var text = go.AddComponent<TextMesh>();
-        var font = YutFontSettings.ResolveSource();
-        if (font) { text.font = font; go.GetComponent<MeshRenderer>().sharedMaterial = font.material; }
-        text.text = "봉인"; text.anchor = TextAnchor.LowerCenter; text.alignment = TextAlignment.Center;
-        text.fontSize = 64; text.characterSize = .012f; text.color = new Color(.85f, .2f, .18f);
-        go.AddComponent<YutBillboard>();
-        return go;
-    }
+    // 12/10: a sealed piece is wrapped in red chains (X) with a red outline (was a floating "봉인" tag).
+    private GameObject SealMarker(YutPieceMovement piece) => YutSealVisual.Create(piece);
     // ================= 12/10 rule-change offers =================
     private readonly HashSet<int>[] pendingSeals = { new HashSet<int>(), new HashSet<int>() };
     private string ruleLine;
@@ -909,9 +894,89 @@ public class YutTurnManager : MonoBehaviour
     {
         int trap = market != null ? market.TrapNode : -1, closed = YutRouteRules.ClosedNode;
         if (trap != trapMarkerNode || (trap >= 0 && !trapMarker))
-        { if (trapMarker) Destroy(trapMarker); trapMarker = trap >= 0 ? NodeMarker(trap, "함정", new Color(.9f, .25f, .15f)) : null; trapMarkerNode = trap; }
+        {
+            if (trapMarker) Destroy(trapMarker);
+            trapMarker = trap >= 0 ? NodeMarker(trap, "함정", new Color(.9f, .25f, .15f)) : null;
+            if (trapMarker) AddTrapOutline(trapMarker.transform, trap);
+            trapMarkerNode = trap;
+        }
         if (closed != closedMarkerNode || (closed >= 0 && !closedMarker))
-        { if (closedMarker) Destroy(closedMarker); closedMarker = closed >= 0 ? NodeMarker(closed, "폐쇄", new Color(.55f, .55f, .6f)) : null; closedMarkerNode = closed; }
+        {
+            if (closedMarker) Destroy(closedMarker);
+            closedMarker = closed >= 0 ? NodeMarker(closed, "폐쇄", new Color(.55f, .55f, .6f)) : null;
+            if (closedMarker) AddClosedRoadLine(closedMarker.transform, closed);
+            closedMarkerNode = closed;
+        }
+    }
+    // 12/11: a red line drawn over the closed stretch of the shortcut (from the node before to the node
+    // after the closed one), child of the "폐쇄" label so it goes with it.
+    static readonly System.Collections.Generic.Dictionary<int, (int, int)> ShortcutNeighbours =
+        new System.Collections.Generic.Dictionary<int, (int, int)>
+        { {21,(5,22)}, {22,(21,25)}, {23,(25,24)}, {24,(23,15)}, {26,(10,27)}, {27,(26,25)}, {28,(25,29)}, {29,(28,20)} };
+    private void AddClosedRoadLine(Transform marker, int node)
+    {
+        var piece = playerPieces != null && playerPieces.Length > 0 ? playerPieces[0] : null;
+        if (!piece || !ShortcutNeighbours.TryGetValue(node, out var n)) return;
+        float lift = 0f; bool any = false; float minY = 0f;
+        foreach (var r in piece.GetComponentsInChildren<Renderer>())
+        {
+            if (!(r is MeshRenderer) && !(r is SkinnedMeshRenderer) || r.gameObject.name.Contains("(runtime)")) continue;
+            minY = any ? Mathf.Min(minY, r.bounds.min.y) : r.bounds.min.y; any = true;
+        }
+        if (any) lift = piece.transform.position.y - minY;
+        Vector3 On(int id) => piece.BoardPosition(id) - Vector3.up * (lift - .003f);
+        var go = new GameObject("ClosedRoad (runtime)");
+        go.transform.SetParent(marker, true);
+        var line = go.AddComponent<LineRenderer>();
+        line.useWorldSpace = true; line.positionCount = 3;
+        line.SetPosition(0, On(n.Item1)); line.SetPosition(1, On(node)); line.SetPosition(2, On(n.Item2));
+        float span = Vector3.Distance(On(n.Item1), On(node));
+        line.widthMultiplier = Mathf.Max(.003f, span * .12f);
+        line.alignment = LineAlignment.TransformZ;
+        go.transform.rotation = Quaternion.Euler(90f, 0, 0);   // the strip lies flat on the board
+        line.numCapVertices = 4; line.numCornerVertices = 4;
+        var shader = Shader.Find("Sprites/Default");
+        if (shader) line.sharedMaterial = new Material(shader) { name = "Closed road (runtime)" };
+        var red = new Color(.95f, .1f, .08f, .9f);
+        line.startColor = red; line.endColor = red;
+        line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        line.receiveShadows = false;
+    }
+    // 12/10: red ring drawn flat on the board around the trap tile (child of the trap label).
+    private void AddTrapOutline(Transform marker, int node)
+    {
+        var piece = playerPieces != null && playerPieces.Length > 0 ? playerPieces[0] : null;
+        if (!piece) return;
+        Bounds b = new Bounds(piece.transform.position, Vector3.one * .05f); bool any = false;
+        foreach (var r in piece.GetComponentsInChildren<Renderer>())
+        {
+            if (!(r is MeshRenderer) && !(r is SkinnedMeshRenderer)) continue;
+            if (r.gameObject.name.Contains("(runtime)")) continue;
+            if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+        }
+        float radius = Mathf.Max(b.extents.x, b.extents.z) * 1.35f;
+        float lift = piece.transform.position.y - b.min.y;        // pivot height above the board top
+        var center = piece.BoardPosition(node) - Vector3.up * (lift - .002f);
+        var go = new GameObject("TrapOutline (runtime)");
+        go.transform.SetParent(marker, true);
+        go.transform.position = center;
+        var line = go.AddComponent<LineRenderer>();
+        const int segments = 48;
+        line.useWorldSpace = false; line.loop = true; line.positionCount = segments;
+        for (int i = 0; i < segments; i++)
+        {
+            float t = i * Mathf.PI * 2f / segments;
+            line.SetPosition(i, new Vector3(Mathf.Cos(t) * radius, Mathf.Sin(t) * radius, 0));
+        }
+        line.widthMultiplier = Mathf.Max(.002f, radius * .09f);
+        line.alignment = LineAlignment.TransformZ;
+        go.transform.rotation = Quaternion.Euler(90f, 0, 0);   // ring drawn in local XY, turned to lie flat on the board
+        var shader = Shader.Find("Sprites/Default");
+        if (shader) line.sharedMaterial = new Material(shader) { name = "Trap outline (runtime)" };
+        var red = new Color(1f, .12f, .08f, .95f);
+        line.startColor = red; line.endColor = red;
+        line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        line.receiveShadows = false;
     }
     // Floating label over a board node (same look as the "봉인" tag).
     private GameObject NodeMarker(int node, string label, Color color)
@@ -928,17 +993,19 @@ public class YutTurnManager : MonoBehaviour
         go.AddComponent<YutBillboard>();
         return go;
     }
-    // Bronze cup: after a move with Do, every other piece on the board steps forward one square.
+    // Bronze cup: after a move with Do, all of the owner's pieces on the board step forward one square
+    // (12/10: only the owner's own pieces, the one just moved included).
     // It never finishes a piece and never lands on an enemy (those pieces stay put).
-    private IEnumerator CupAdvance(List<YutPieceMovement> moved)
+    // 12/11: the moved piece (group) is left out again.
+    private IEnumerator CupAdvance(bool player, List<YutPieceMovement> moved)
     {
         var movers = new List<YutPieceMovement>();
-        foreach (var team in new[] { playerPieces, opponentPieces })
+        foreach (var team in new[] { player ? playerPieces : opponentPieces })
         {
             var enemies = team == playerPieces ? opponentPieces : playerPieces;
             foreach (var piece in team)
             {
-                if (!piece || moved.Contains(piece) || piece.IsFinished || piece.IsMoving) continue;
+                if (!piece || piece.IsFinished || piece.IsMoving || (moved != null && moved.Contains(piece))) continue;
                 int node = piece.CurrentNodeId;
                 if (!YutGroupRules.IsOnBoard(node)) continue;
                 var path = YutRouteRules.BuildMove(node, 1, false);
@@ -1031,7 +1098,7 @@ public class YutTurnManager : MonoBehaviour
             Add(cameraDirector.BeginScaleFocus, $"말이 판을 다 돌아 나가면 나간 말 하나당 상대 영혼이 {dmg}씩 깎여. 업혀서 같이 나가면 그만큼 더 크게 깎이지.");
             Add(cameraDirector.BeginScaleFocus, $"다 돈 말은 처음 자리로 돌아와서 다음 내 차례까지 쉬어. 영혼은 각자 {hp}. 저울이 먼저 바닥나는 쪽이 지는 거야.");
             if (market != null)
-                Add(cameraDirector.ShowDefault, "판이 몇 번 돌면 장터가 열려. 물건 하나를 공짜로 고를 수 있고, 내가 거래를 걸 때도 있어. 엽전은 아껴 둬.");
+                Add(cameraDirector.ShowDefault, $"{shopEveryRounds}턴마다 장터가 열려. 물건을 하나 고를 수 있고, 내가 룰을 바꾸자고 제의할 때도 있어.");
             foreach (var line in lines)
             {
                 cameraDirector.EndScaleFocus();
@@ -1088,7 +1155,7 @@ public class YutTurnManager : MonoBehaviour
             StartCoroutine(CharacterHop(1, .025f));
             yield return YutStageDialogue.Say("내가 먼저네. 그럼 시작한다.", 1.4f);
         }
-        else yield return YutStageDialogue.Say("쳇, 네가 먼저야. 던져 봐.", 1.4f);
+        else yield return YutStageDialogue.Say("너가 선공이네. 먼저 던져.", 1.4f);
         cameraDirector.EndThrowFocus();
     }
     // The player's turn-order throw waits for the real Roll button (see BeginPlayerRoll).
@@ -1494,7 +1561,7 @@ public class YutTurnManager : MonoBehaviour
     private void PreviewFirstShop()
     {
         if(market == null || !PrepareTest(false))return;
-        market.SetCompletedRoundsForPreview(Mathf.Max(4,firstShopRound)-1);
+        market.SetCompletedRoundsForPreview(shopEveryRounds-1);
         StartCoroutine(BeginPlayerTurn());
     }
     [ContextMenu("Tests/Market/Preview offer (resets match)")]

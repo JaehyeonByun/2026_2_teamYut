@@ -23,7 +23,7 @@ MonoBehaviour:
     amount: 5
     rare: 1
     visualPrefab: {fileID: 536794536789716022, guid: f0944343b4bd13b45a5814f40f1d2090, type: 3}
-  - title: "\uBC41\uC0C8\uC758 \uAE43\uD138"
+  - title: "\uBA65\uC0C8\uC758 \uAE43\uD138"
     unlockVisit: 1
     amount: 5
     rare: 1
@@ -33,12 +33,12 @@ MonoBehaviour:
     amount: 10
     rare: 1
     visualPrefab: {fileID: 196498877147522579, guid: b0609e0e7aa1c2546814b9eb3fc724f3, type: 3}
-  - title: "\uBD84\uC2E4\uBB3C \uC774\uB984\uD45C"
+  - title: "\uC774\uB984\uD45C \uBD84\uC2E4\uBB3C"
     unlockVisit: 1
     amount: 1
     rare: 1
     visualPrefab: {fileID: 4988203320290073723, guid: a9f74940ccb1cf846aada608d90121bc, type: 3}
-  - title: "\uCC22\uC5B4\uC9C4 \uBAA8\uC758\uACE0\uC0AC\uC9C0 \uD30C\uD3B8"
+  - title: "\uCC22\uAE34 \uBAA8\uC758\uACE0\uC0AC\uC9C0"
     unlockVisit: 1
     amount: 2
     rare: 1
@@ -58,7 +58,7 @@ MonoBehaviour:
     amount: 1
     rare: 0
     visualPrefab: {fileID: 2087114291929903368, guid: 9ac8e917b9a4add428ccf9a0506ab9d8, type: 3}
-  - title: "\uBAA8\uAE30 \uD638\uBC15"
+  - title: "\uBD80\uC11C\uC9C4 \uC11D\uAC00\uBA74"
     unlockVisit: 1
     amount: 5
     rare: 0

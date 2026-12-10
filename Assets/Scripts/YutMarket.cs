@@ -58,9 +58,13 @@ public sealed class YutMarket
     // 4 lost-property tag: how many of 'victim's pieces get sealed this turn (from the other side's tags).
     public int SealCount(bool victimIsPlayer) => rules.Count(!victimIsPlayer, 4) * Mathf.Max(1, Amount(4));
     // 5 torn exam paper: step multiplier for a moving group of 2+ pieces.
-    public int StackMultiplier(bool player) { int n = rules.Count(player, 5); return n == 0 ? 1 : 1 + (Mathf.Max(1, Amount(5)) - 1) * n; }
-    // 6 old cheque: price after the owner's discounts (player only; the opponent never buys).
-    public int Price(int cost) { float k = Mathf.Pow(1f - Mathf.Clamp01(Amount(6) / 100f), rules.Count(true, 6)); return Mathf.Max(1, Mathf.CeilToInt(cost * k)); }
+    // 12/11: owned = 2 (a flag; the walk is steps x the stack's piece count), else 1.
+    public int StackMultiplier(bool player) => rules.Count(player, 5) > 0 ? 2 : 1;
+    // 6 old cheque (12/10): rule-change offers and rare goods in the shop are (1 + amount%) times as likely.
+    // Offers are shared, so either side's cheque raises their chance; rare goods follow the player's cheque.
+    public float ChequeFactor(bool player) => rules.Count(player, 6) > 0 ? 1f + Amount(6) / 100f : 1f;
+    float OfferFactor => Mathf.Max(ChequeFactor(true), ChequeFactor(false));
+    public int Price(int cost) => Mathf.Max(1, cost);   // coins are off; kept for old callers
     // 7 silver bell: heal when one of the owner's groups finishes.
     public int FinishHeal(bool player, DuelHealth hp)
     { int n = rules.Count(player, 7); return n > 0 ? hp.Heal(player, Amount(7) * n) : 0; }
@@ -73,7 +77,7 @@ public sealed class YutMarket
         if (n <= 0) return;
         int dmg = rules.AdjustDamage(player, Amount(9) * n, Amounts());
         if (dmg > 0) hp.ApplyDemoDamage(!player, dmg);
-        if (!hp.IsOver) hp.Heal(player, Amount(9) * n);
+        if (!hp.IsOver && dmg > 0) hp.Heal(player, dmg);   // 12/11: heal as much as the damage dealt
     }
     // 10 bronze cup: moving with Do pushes every other piece on the board forward.
     public bool HasCup(bool player) => rules.Count(player, 10) > 0;
@@ -119,10 +123,10 @@ public sealed class YutMarket
         var options = new System.Collections.Generic.List<(string, Func<DuelHealth, string>)>();
         void Add(string terms, Func<DuelHealth, string> apply) => options.Add((terms, apply));
         int rounds = Mathf.Max(1, settings.ruleRounds);
-        string during = $"\n({rounds}턴 동안 유지)";
+        string during = "";   // 12/11: the offer no longer states how many rounds a rule lasts
         if (trapLeft <= 0)
         {
-            int node = PickNode(TrapNodes, null), type = random.Next(3);
+            int node = PickNode(TrapNodes, null), type = random.Next(settings.useCoins ? 3 : 2);
             string effect = type == 0 ? $"체력 −{TrapDamage}" : type == 1 ? "그 말은 다음 차례에 움직일 수 없음" : $"엽전 {settings.trapCoins}개 압수";
             if (node >= 0) Add($"함정칸: 판 위 한 칸이 함정이 됩니다.\n말이 그 칸에 멈추면 {effect}.{during}",
                 h => { TrapNode = node; TrapType = type; trapLeft = rounds; return "판 위에 함정칸이 생겼습니다."; });
@@ -160,11 +164,11 @@ public sealed class YutMarket
     public IEnumerator BeginRound(DuelHealth hp, CameraDirector camera, int first, int interval, float chance, Func<int, bool> occupied = null)
     {
         TickRuleChanges();
-        bool shop = rules.BeginRound(first, interval, settings.coinsPerTurn);
+        bool shop = rules.BeginRound(first, interval, settings.useCoins ? settings.coinsPerTurn : 0);
         RefreshHud();
-        if (rules.Round <= 3) yield break;
+        if (!shop && rules.Round <= 3) yield break;    // no offers in the first three rounds
         // PRD: offers are spread out (chance grows each quiet round, resets after an offer).
-        bool offer = !shop && rules.RollOffer(settings.offerCooldownRounds, Mathf.Clamp01(chance), random);
+        bool offer = !shop && rules.RollOffer(settings.offerCooldownRounds, Mathf.Clamp01(chance * OfferFactor), random);
         try
         {
             if (shop || offer)
@@ -185,7 +189,8 @@ public sealed class YutMarket
                     for (int i = 0; i < unlocks.Length; i++)
                     {
                         unlocks[i] = Mathf.Max(1, settings.GetItem(i).unlockVisit);
-                        weights[i] = settings.GetItem(i).rare ? 1 : 3;   // 12/10: rare goods appear a third as often
+                        // 12/10: rare goods appear a third as often (2 vs 6); the player's cheque multiplies rare weight.
+                        weights[i] = settings.GetItem(i).rare ? Mathf.RoundToInt(2f * ChequeFactor(true)) : 6;
                     }
                     int eligible = 0; foreach (int unlock in unlocks) if (unlock <= rules.Visits) eligible++;
                     if (eligible < 3)
@@ -223,13 +228,12 @@ public sealed class YutMarket
                     int theirs = OpponentSlot(picks, mine);
                     bool opponentTook = theirs >= 0 && rules.Award(false, picks[theirs]);
                     RefreshTable();
-                    // Its pick gets a coloured outline and stays in view for 2 seconds before the board.
-                    if (physical && opponentTook) view.MarkOpponentPick(theirs);
                     if (reaction) reaction.SetThinking(false);
-                    // 12/6: both picked -> say what the dokkaebi took, then back to the board after 1 second.
-                    string tookLine = opponentTook ? $"나는 {settings.GetItem(picks[theirs]).title}을 가져갈게." : "마음에 드는 게 없네. 이번엔 넘어갈게.";
+                    string tookLine = opponentTook ? $"나는 {settings.GetItem(picks[theirs]).title}{ObjectParticle(settings.GetItem(picks[theirs]).title)} 가져갈게." : "마음에 드는 게 없네. 이번엔 넘어갈게.";
                     Show(settings.speaker, tookLine, Array.Empty<string>());
-                    yield return ReturnToBoard(camera, tookLine, 2f);
+                    // 12/10: its pick is outlined, then lifted away (you see it go), then 1.5 s later back to the board.
+                    if (physical && opponentTook) yield return view.TakeOpponentPick(theirs);
+                    yield return ReturnToBoard(camera, tookLine, 1.5f, true);
                     goto RoundEnd;
                 }
                 else
@@ -260,9 +264,9 @@ public sealed class YutMarket
         for (int i = 0; i < picks.Length; i++) if (i != exclude && rules.Count(false, picks[i]) == 0) free.Add(i);
         return free.Count == 0 ? -1 : free[random.Next(free.Count)];
     }
-    IEnumerator ReturnToBoard(CameraDirector camera, string line, float minSeconds = 1f)
+    IEnumerator ReturnToBoard(CameraDirector camera, string line, float minSeconds = 1f, bool exact = false)
     {
-        float wait = Mathf.Max(minSeconds, line.Length / Mathf.Max(1, settings.charactersPerSecond) + .3f);
+        float wait = exact ? minSeconds : Mathf.Max(minSeconds, line.Length / Mathf.Max(1, settings.charactersPerSecond) + .3f);
         yield return new WaitForSecondsRealtime(wait);
         if (camera && UseFadeTransition && camera.HasShopCamera)
             yield return camera.FadeTransition(() => { Close(); camera.ShowBoard(); });
@@ -283,8 +287,8 @@ public sealed class YutMarket
     void RefreshHud()
     {
         if (!draftLooked) { draftHud = UnityEngine.Object.FindFirstObjectByType<YutDraftHud>(); draftLooked = true; }
-        if (draftHud) draftHud.SetCoins(rules.Coins);
-        bool any = rules.Coins > 0;
+        if (draftHud) draftHud.SetCoins(settings.useCoins ? rules.Coins : -1);
+        bool any = settings.useCoins && rules.Coins > 0;
         for (int i = 0; i < YutMarketRules.ItemCount && !any; i++) any = rules.Count(true, i) > 0 || rules.Count(false, i) > 0;
         if (!any || !ShowItemTextHud) { if (hud) hud.SetActive(false); return; }
         if (!hud)
@@ -303,7 +307,7 @@ public sealed class YutMarket
             hudText.alignment = TextAnchor.MiddleLeft;
         }
         hud.SetActive(true);
-        hudText.text = $"엽전 {rules.Coins}\n내 물건: {Inventory(true)}\n{settings.speaker}: {Inventory(false)}";
+        hudText.text = (settings.useCoins ? $"엽전 {rules.Coins}\n" : "") + $"내 물건: {Inventory(true)}\n{settings.speaker}: {Inventory(false)}";
     }
     void CloseOverlay()
     {
@@ -318,7 +322,7 @@ public sealed class YutMarket
     void Show(string title, string info, string[] choices, bool physical = false, int[] picks = null)
     {
         CloseOverlay();
-        string header = $"{title}  |  {rules.Round}턴 · 엽전 {rules.Coins}";
+        string header = settings.useCoins ? $"{title}  |  {rules.Round}턴 · 엽전 {rules.Coins}" : $"{title}  |  {rules.Round}턴";
         if (view && view.Ready)
         {
             view.Present(header, info, choices, i => { if (selection < 0) selection = i; }, settings, physical, picks);

@@ -72,7 +72,8 @@ public sealed class YutMarketView : MonoBehaviour
         }
         else
         {
-            if (img) { img.sprite = skin ? skin.Gradient : null; img.type = Image.Type.Simple; img.color = skin && skin.Gradient ? Color.white : new Color(0, 0, 0, .7f); img.raycastTarget = false; }
+            // 12/10: same generated gradient as the story dialogue (the skin's gradient sprite did not show).
+            if (img) { img.sprite = YutStageDialogue.GradientSprite; img.type = Image.Type.Simple; img.preserveAspect = false; img.color = Color.white; img.raycastTarget = false; }
             panel.anchorMin = new Vector2(0f, 0f); panel.anchorMax = new Vector2(1f, 0f); panel.pivot = new Vector2(.5f, 0f);
             panel.anchoredPosition = Vector2.zero; panel.sizeDelta = new Vector2(0f, 270f);
             if (titleText) titleText.gameObject.SetActive(false);    // no names on spoken lines
@@ -170,6 +171,14 @@ public sealed class YutMarketView : MonoBehaviour
     {
         if (slot >= 0 && slot < slots.Length && slots[slot]) slots[slot].SetOutline(true, opponentPickOutline);
     }
+    // 12/10: outline the opponent's pick, hold a moment, then lift it away until it is gone.
+    public System.Collections.IEnumerator TakeOpponentPick(int slot, float hold = .6f)
+    {
+        if (slot < 0 || slot >= slots.Length || !slots[slot]) yield break;
+        MarkOpponentPick(slot);
+        yield return new WaitForSecondsRealtime(hold);
+        yield return slots[slot].Vanish(.4f);
+    }
     public void Close()
     {
         open = false; choose = null; committed = false;
@@ -238,6 +247,9 @@ public sealed class YutMarketView : MonoBehaviour
         if (!tipRoot) BuildTip();
         tipRoot.SetActive(true);
         tipText.text = text;
+        // 12/10: grow the panel with the number of lines (title, blank line, effect, extra line).
+        int lines = 1; foreach (char ch in text) if (ch == '\n') lines++;
+        tipPanel.sizeDelta = new Vector2(330, Mathf.Max(96, 20 + lines * 26));
         // Panel sits above-right of the cursor and stays fully on screen.
         float k = tipCanvas.scaleFactor > 0 ? tipCanvas.scaleFactor : 1f;
         Vector2 size = tipPanel.sizeDelta * k;

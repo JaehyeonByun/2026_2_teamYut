@@ -32,8 +32,7 @@ public sealed class YutMarketRules
     {
         Round++;
         Coins += Math.Max(0, income);   // 12/10: coins every round, from round 1
-        if (Round <= 3) return false;
-        first = Math.Max(4, first);
+        first = Math.Max(1, first);     // 12/10 tempo: the shop may open from round 1 (now every 3rd round)
         bool shop = Round >= first && (Round - first) % Math.Max(1, interval) == 0;
         if (shop) Visits++;
         return shop;

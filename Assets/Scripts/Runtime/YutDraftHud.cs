@@ -18,8 +18,9 @@ public sealed class YutDraftHud : MonoBehaviour
 {
     [Header("Turn plate")]
     public Text turnLabel;
-    public string playerName = "나";
-    public string opponentName = "도깨비";
+    [Tooltip("12/10: turn plate reads '<name>의 턴' (나의 턴 / 연의 턴).")]
+    public string playerTurnName = "나";
+    public string opponentTurnName = "연";
     [Header("Speech bubble (world space, found automatically)")]
     public YutSpeechBubble bubble;
     [TextArea] public string playerTurnLine = "네 차례야. 던져 봐.";
@@ -39,6 +40,33 @@ public sealed class YutDraftHud : MonoBehaviour
     [Range(0f, 1f)] public float usedAlpha = .3f;
     [Header("Coins (under the candles)")]
     public Text coinText;
+    [Tooltip("12/11: the throw candles moved to the real candles on the table (YutResultCandlePresenter). " +
+             "Turn this on to show the old top-left candle panel again.")]
+    public bool showScreenTally = false;
+
+    // ---- 12/11: read by the table candles ----
+    public int SlotCount => candles != null ? candles.Length : 0;
+    public int Unlocked => unlockedCandles;
+    public bool SlotFilled(int i) => i >= 0 && i < candleSteps.Length && candleSteps[i] > 0;
+    // Lit = holds a result that is not used yet (the last unlocked candle also stands for extra throws).
+    public bool SlotLit(int i)
+    {
+        if (!SlotFilled(i)) return false;
+        if (!Used(candleIds[i])) return true;
+        if (i == Mathf.Min(unlockedCandles, SlotCount) - 1) foreach (var o in overflow) if (!Used(o.id)) return true;
+        return false;
+    }
+    // Hover text: the results this slot still holds (used ones are left out), extra throws after the
+    // last candle, "봉인된 턴" for a sealed slot, "" when nothing is held.
+    public string SlotText(int i)
+    {
+        if (i >= unlockedCandles) return "봉인된 턴";
+        var parts = new List<string>();
+        if (SlotFilled(i) && !Used(candleIds[i])) parts.Add(ResultName(candleSteps[i]));
+        if (i == Mathf.Min(unlockedCandles, SlotCount) - 1)
+            foreach (var o in overflow) if (!Used(o.id)) parts.Add("+" + ResultName(o.steps));
+        return string.Join("\n", parts);
+    }
 
     int[] candleIds = new int[0];
     int[] candleSteps = new int[0];
@@ -53,13 +81,17 @@ public sealed class YutDraftHud : MonoBehaviour
         var legacyBubble = transform.Find("SpeechBubble");
         if (legacyBubble) legacyBubble.gameObject.SetActive(false);
         if (!bubble) bubble = FindFirstObjectByType<YutSpeechBubble>(FindObjectsInactive.Include);
+        // 12/11: hide the top-left candle panel (its parent); the table candles show this now.
+        if (!showScreenTally && candles != null && candles.Length > 0 && candles[0] && candles[0].transform.parent
+            && candles[0].transform.parent != transform)
+            candles[0].transform.parent.gameObject.SetActive(false);
         ResetCandles();
     }
 
     // Call at the start of each side's turn. round = completed player turns so far (1-based).
     public void SetTurn(bool playerTurn, int round)
     {
-        if (turnLabel) turnLabel.text = $"{(playerTurn ? playerName : opponentName)} 차례  |  {round}턴";
+        if (turnLabel) turnLabel.text = $"{(playerTurn ? playerTurnName : opponentTurnName)}의 턴  |  {round}턴째";
         ResetCandles();
         Say(playerTurn ? playerTurnLine : opponentTurnLine);
     }
@@ -162,7 +194,14 @@ public sealed class YutDraftHud : MonoBehaviour
         rt.localScale = baseScale;
     }
 
-    public void SetCoins(int coins) { if (coinText) coinText.text = "x " + coins; }
+    // 12/10: a negative count hides the whole coin counter (coins are off).
+    public void SetCoins(int coins)
+    {
+        if (!coinText) return;
+        var box = coinText.transform.parent ? coinText.transform.parent.gameObject : coinText.gameObject;
+        if (box.activeSelf != coins >= 0) box.SetActive(coins >= 0);
+        if (coins >= 0) coinText.text = "x " + coins;
+    }
 
     public void Say(string line, float seconds = -1f) { if (bubble) bubble.Say(line, seconds); }
     public void HideBubble() { if (bubble) bubble.Hide(); }

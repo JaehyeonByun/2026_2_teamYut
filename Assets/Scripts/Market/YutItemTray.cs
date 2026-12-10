@@ -19,6 +19,8 @@ public sealed class YutItemTray : MonoBehaviour
     [Tooltip("Opponent's item slots, in fill order.")]
     public Transform[] opponentSlots = new Transform[4];
     [Min(.02f)] public float placeholderSize = .11f;
+    [Tooltip("12/11: size of the goods pictures on the table (1.5 = one and a half times).")]
+    [Min(.1f)] public float tableItemScale = 1.5f;
     public Color[] itemColors =
     {
         new Color(.12f, .12f, .14f), new Color(.80f, .72f, .55f), new Color(.92f, .86f, .66f),
@@ -27,6 +29,8 @@ public sealed class YutItemTray : MonoBehaviour
     [Header("Hover tooltip")]
     [Tooltip("Size as a fraction of the screen.")]
     public Vector2 tooltipSize = new Vector2(.34f, .30f);
+    [Tooltip("12/11: the box is this share of tooltipSize (smaller box, dialogue font).")]
+    [Range(.3f, 1.5f)] public float tooltipScale = .72f;
     readonly List<GameObject> spawned = new List<GameObject>();
     readonly Dictionary<Collider, (bool player, int id)> hoverables = new Dictionary<Collider, (bool, int)>();
     MaterialPropertyBlock block;
@@ -63,6 +67,7 @@ public sealed class YutItemTray : MonoBehaviour
             g.name = "Owned " + (settings ? settings.GetItem(id).title : id.ToString()) + " (runtime)";
             g.hideFlags = HideFlags.DontSave;
             g.transform.SetParent(slots[i], false);
+            g.transform.localScale *= tableItemScale;
             spawned.Add(g);
             MakeHoverable(g, player, id);
         }
@@ -130,12 +135,12 @@ public sealed class YutItemTray : MonoBehaviour
         int count = 0; var held = player ? playerHeld : opponentHeld;
         if (held != null) foreach (int h in held) if (h == id) count++;
         tooltipTitle.text = lines.Length > 0 ? lines[0] : info.title;
-        tooltipBody.text = lines.Length > 1 ? lines[1] : "";
+        tooltipBody.text = lines.Length > 1 ? string.Join("\n", lines, 1, lines.Length - 1).Trim('\n') : "";   // 12/10: name, blank line, effect
         tooltipFooter.text = (player ? "내 물건" : "도깨비의 물건") + $"  ·  보유 {count}개";
         tooltip.SetActive(true);
         // Next to the cursor, flipped and clamped so the panel always stays on screen.
         var canvasRect = (RectTransform)tooltip.transform;
-        Vector2 size = new Vector2(canvasRect.rect.width * tooltipSize.x, canvasRect.rect.height * tooltipSize.y);
+        Vector2 size = new Vector2(canvasRect.rect.width * tooltipSize.x, canvasRect.rect.height * tooltipSize.y) * tooltipScale;
         tooltipPanel.sizeDelta = size;
         RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, mouse, null, out var local);
         Vector2 half = canvasRect.rect.size * .5f, offset = new Vector2(28, -28);
@@ -149,7 +154,9 @@ public sealed class YutItemTray : MonoBehaviour
 
     void BuildTooltip()
     {
-        var font = YutFontSettings.ResolveSource();
+        // 12/11: same font as the story dialogue (the UI renewal font when the skin is on).
+        var font = YutUiSkin.Active ? YutUiSkin.Active.UiFont : null;
+        if (!font) font = YutFontSettings.ResolveSource();
         if (!font) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         tooltip = new GameObject("Item Tooltip (runtime)", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
         tooltip.hideFlags = HideFlags.DontSave;
@@ -160,9 +167,9 @@ public sealed class YutItemTray : MonoBehaviour
         tooltipPanel.SetParent(tooltip.transform, false);
         tooltipPanel.anchorMin = tooltipPanel.anchorMax = new Vector2(.5f, .5f); tooltipPanel.pivot = new Vector2(0, 1);
         var bg = tooltipPanel.GetComponent<Image>(); bg.color = new Color(.07f, .06f, .07f, .93f); bg.raycastTarget = false;
-        tooltipTitle = TipText(tooltipPanel, font, 44, new Vector2(.06f, .66f), new Vector2(.94f, .94f), new Color(1f, .93f, .78f));
-        tooltipBody = TipText(tooltipPanel, font, 36, new Vector2(.06f, .26f), new Vector2(.94f, .66f), new Color(.92f, .90f, .86f));
-        tooltipFooter = TipText(tooltipPanel, font, 26, new Vector2(.06f, .05f), new Vector2(.94f, .24f), new Color(.62f, .86f, .78f));
+        tooltipTitle = TipText(tooltipPanel, font, 30, new Vector2(.06f, .76f), new Vector2(.94f, .95f), new Color(1f, .93f, .78f));
+        tooltipBody = TipText(tooltipPanel, font, 24, new Vector2(.06f, .22f), new Vector2(.94f, .76f), new Color(.92f, .90f, .86f));
+        tooltipFooter = TipText(tooltipPanel, font, 20, new Vector2(.06f, .04f), new Vector2(.94f, .2f), new Color(.62f, .86f, .78f));
         tooltip.SetActive(false);
     }
     static Text TipText(Transform parent, Font font, int size, Vector2 lo, Vector2 hi, Color color)
@@ -170,7 +177,7 @@ public sealed class YutItemTray : MonoBehaviour
         var r = (RectTransform)new GameObject("Text", typeof(RectTransform), typeof(Text)).transform;
         r.SetParent(parent, false); r.anchorMin = lo; r.anchorMax = hi; r.offsetMin = r.offsetMax = Vector2.zero;
         var t = r.GetComponent<Text>(); t.font = font; t.fontSize = size; t.color = color; t.raycastTarget = false;
-        t.alignment = TextAnchor.MiddleLeft; t.resizeTextForBestFit = true; t.resizeTextMinSize = 16; t.resizeTextMaxSize = size;
+        t.alignment = TextAnchor.MiddleLeft; t.resizeTextForBestFit = true; t.resizeTextMinSize = 12; t.resizeTextMaxSize = size;
         return t;
     }
     static bool ReadMouse(out Vector2 position)

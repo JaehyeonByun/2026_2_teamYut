@@ -204,6 +204,16 @@ public static class YutStageDialogue
         root.SetActive(false);
     }
 
+    // 12/10: the same gradient as a sprite, for the shop dialogue box.
+    static Sprite gradientSprite;
+    public static Sprite GradientSprite
+    {
+        get
+        {
+            if (!gradientSprite) { var t = GradientTexture(); gradientSprite = Sprite.Create(t, new Rect(0, 0, t.width, t.height), new Vector2(.5f, 0f), 100f); gradientSprite.name = "Stage dialogue gradient (runtime)"; }
+            return gradientSprite;
+        }
+    }
     static Texture2D GradientTexture()
     {
         var tex = new Texture2D(1, 64, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };

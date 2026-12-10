@@ -17492,6 +17492,9 @@ MonoBehaviour:
   outlineWidth: 0.022
   dropToCounter: 1
   fitHeight: 0.7
+  contactShadow: 1
+  shadowOpacity: 0.5
+  shadowSizeMeters: {x: 0.085, y: 0.03}
 --- !u!1 &564475068
 GameObject:
   m_ObjectHideFlags: 0
@@ -51207,8 +51210,7 @@ MonoBehaviour:
   currentState: 0
   comboStepPause: 0.16
   enableMarket: 1
-  firstShopRound: 5
-  shopInterval: 4
+  shopEveryRounds: 3
   offerChance: 0.2
   marketSettings: {fileID: 11400000, guid: 0bc2be6c694aa4b4291c12f9bc805031, type: 2}
   marketView: {fileID: 1565449441}
@@ -59745,6 +59747,9 @@ MonoBehaviour:
   outlineWidth: 0.022
   dropToCounter: 1
   fitHeight: 0.7
+  contactShadow: 1
+  shadowOpacity: 0.5
+  shadowSizeMeters: {x: 0.085, y: 0.03}
 --- !u!1 &1828983447
 GameObject:
   m_ObjectHideFlags: 0
@@ -65951,6 +65956,9 @@ MonoBehaviour:
   outlineWidth: 0.022
   dropToCounter: 1
   fitHeight: 0.7
+  contactShadow: 1
+  shadowOpacity: 0.5
+  shadowSizeMeters: {x: 0.085, y: 0.03}
 --- !u!1 &2048643591
 GameObject:
   m_ObjectHideFlags: 0
@@ -106167,8 +106175,8 @@ Transform:
   m_GameObject: {fileID: 2857296525277523933}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: -0.7071068, z: 0, w: 0.7071068}
-  m_LocalPosition: {x: -0.8, y: 0.825, z: -0.3}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalPosition: {x: -0.738, y: 0.825, z: -0.172}
+  m_LocalScale: {x: 0.75, y: 0.75, z: 0.75}
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 7390324922331168569}
@@ -106195,6 +106203,14 @@ MonoBehaviour:
   flameWorldHeight: 0.1
   baseOffset: 0
   fadeSeconds: 0.25
+  extraCandles: 0
+  extraCandleScale: 1.1
+  extraCandleDistance: 0.32
+  extraCandleSpacing: 0.26
+  useExtraCandleX: 1
+  extraCandleX: -0.738
+  hoverRadius: 46
+  hoverLinger: 0.5
 --- !u!33 &8919055625087232098
 MeshFilter:
   m_ObjectHideFlags: 0

@@ -9,7 +9,7 @@ using UnityEngine;
 public static class YutUiVisibility
 {
     static readonly HashSet<string> KeepCanvases = new HashSet<string>
-    { "YutStageDialogue (runtime)", "YutScreenFader (runtime)", "EdgeDarknessCanvas", "ShopDialogueCanvas", "ThrowHands (runtime)" };
+    { "YutStageDialogue (runtime)", "YutScreenFader (runtime)", "EdgeDarknessCanvas", "ShopDialogueCanvas", "ThrowHands (runtime)", "ThrowThumbs (runtime)" };
     static readonly HashSet<string> KeepElements = new HashSet<string> { "Button_Roll", "EventSystem" };
     static readonly Dictionary<CanvasGroup, (float alpha, bool raycasts, bool interactable)> hidden
         = new Dictionary<CanvasGroup, (float, bool, bool)>();

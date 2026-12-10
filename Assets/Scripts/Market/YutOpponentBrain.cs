@@ -34,7 +34,8 @@ public static class YutOpponentBrain
             foreach (var result in results)
             {
                 int start = ownNodes[piece];
-                int walk = YutGroupRules.Members(ownNodes, piece).Count >= 2 ? result.Value * Math.Max(1, stackMultiplier) : result.Value;
+                int members = YutGroupRules.Members(ownNodes, piece).Count;   // 12/11: x stack size, up to 10
+                int walk = members >= 2 && stackMultiplier > 1 ? Math.Min(10, result.Value * members) : result.Value;
                 all.Add(Evaluate(ownNodes, enemyNodes, piece, result.Key, walk, false, finishAdjustmentPerPiece));
                 if (YutRouteRules.HasRouteChoice(start))
                     all.Add(Evaluate(ownNodes, enemyNodes, piece, result.Key, walk, true, finishAdjustmentPerPiece));

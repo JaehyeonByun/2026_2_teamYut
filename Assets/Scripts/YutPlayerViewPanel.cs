@@ -28,7 +28,7 @@ public sealed class YutPlayerViewPanel : MonoBehaviour
         var scaler=canvasObject.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution=new Vector2(1920,1080);scaler.matchWidthOrHeight=.5f;
         panel=new GameObject("ViewButtons",typeof(RectTransform)).GetComponent<RectTransform>();panel.SetParent(canvasObject.transform,false);
-        panel.anchorMin=panel.anchorMax=new Vector2(1,0);panel.pivot=new Vector2(1,0);panel.sizeDelta=new Vector2(240,150);   // 12/10: 2 x 2 buttons + titlepanel.anchoredPosition=bottomRightOffset;
+        panel.anchorMin=panel.anchorMax=new Vector2(1,0);panel.pivot=new Vector2(1,0);panel.sizeDelta=new Vector2(240,150);panel.localScale=Vector3.one*1.5f;   // 12/11: 1.5x   // 12/10: 2 x 2 buttons + titlepanel.anchoredPosition=bottomRightOffset;
         string[] names=korean?new[]{"보드","천칭","정면","던지기"}:new[]{"Board","Scale","Front","Throw"};
         for(int i=0;i<4;i++)
         {
